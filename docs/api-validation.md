@@ -97,3 +97,9 @@ The owner approved bounded live usage under the active HERE Base Plan. The appli
 | Richmond, VA → Charlotte, NC | 50 mi | 29,000 lb | 3 | 1.80 s |
 
 All eight routes had full checkpoint forecast coverage and an eligible recommendation per trip. The signed-out browser verified the live basemap, checkpoint details and all 49 forecast positions, with no extra API calls during slider changes. The three analyses reserved 24 HERE units and 244 Open-Meteo sites in the app counters. A separate live forecast verified the ETA arithmetic and unit conversions against the same raw response. Wind in later provider fetches differed from some earlier trip values, while the checked precipitation periods and readings agreed.
+
+## Interface redesign release
+
+The map-first interface shipped to production from `f1348ce` through the Git-connected Vercel projects after owner approval. The backend code and provider quotas are unchanged. The previous release, `eb30b9a`, is tagged `routecast-production-eb30b9a` for rollback.
+
+Production served the documented Content Security Policy and security headers, the self-hosted Geist font and a healthy API. A form post without a CSRF token was rejected with 403. One live trip, Denver, CO → Salt Lake City, UT at 25-mile checkpoints and 35,000 lb, returned two routes and an eligible recommendation in 1.96 s. Moving the timeline across 48 hours and switching layers made no API or forecast requests, and the console recorded no errors at 1440 × 900 or 390 × 844.
