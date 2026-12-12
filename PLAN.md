@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phases 1–7 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
+Phases 1–7 are complete. The Phase 8 application and public repository are verified. The owner will add the narrated Loom before submission.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -41,4 +41,4 @@ Production response headers and cross-origin request checks protect the browser 
 
 ## Phase 8 release status
 
-The public GitHub repository and Vercel workspace are available. Signed-out Chrome verified the live basemap on desktop and mobile. The same-origin Django API passed health and security checks, and the forecast adapter independently returned real 49-hour data. Production trip requests remain gated until the durable TLS Redis integration and the HERE account's usage and overage controls are verified. The final live trip smoke test and narrated Loom remain open. [Provider verification](docs/api-validation.md#phase-8-release-verification) · [Walkthrough](docs/walkthrough.md)
+The public Vercel application uses live HERE, Open-Meteo and MapTiler. Signed-out Chrome verified the normal trip flow at all three checkpoint spacings. Managed Upstash Redis provides shared quota enforcement. The owner will record and add the narrated Loom before submission. [Release verification](docs/api-validation.md#live-production-release) · [Walkthrough](docs/walkthrough.md)

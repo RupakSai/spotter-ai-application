@@ -17,7 +17,7 @@ The private assessment has two pages. This checklist paraphrases the source for 
 | [x] | R09 | p. 1 | Map all routes, checkpoints, risks, ETAs and route summaries | Browser test for route visibility, selected route, checkpoints and summary consistency | 4 |
 | [x] | R10 | p. 1 | Trip-corridor weather heatmap with a 0–48 hour slider | Verified with offline forecasts and Playwright for wind, rain and snow, missing data, keyboard endpoints, unchanged recommendations and no fetches on slider movement. | 5 |
 | [x] | R11 | p. 2 | GitHub repository | Public main branch verified by unauthenticated clone and offline build. | 8 |
-| [ ] | R12 | p. 2 | Hosted application | The public workspace and Django API are reachable. Live routing and weather verification remain gated. | 8 |
+| [x] | R12 | p. 2 | Hosted application | Signed-out Chrome analyzed three real trips at 10, 25 and 50 miles. Live weather, truck alternatives and the 49-hour timeline were verified. | 8 |
 | [ ] | R13 | p. 2 | 5–10 minute Loom walkthrough | Recording plan and timed narration are ready. The owner will record and share the narrated Loom. | 8 |
 
 The client permits third-party routing, geocoding and weather services. Prioritize correctness and clarity over extra features. Evaluation weights are **40%** routing, weather, risk and recommendations, **40%** interface, map and heatmap performance, **15%** code quality, and **5%** documentation and walkthrough. Validate the main workflow first, then map/slider responsiveness, then review and delivery.
@@ -41,7 +41,7 @@ Wind at 55 mph or higher is No Travel at any load. At 45–54 mph, load **over**
 - [x] Preserve normalized road geometry, distances and provider timings. Cargo load stays distinct from actual truck parameters.
 - [x] The API keeps routes with absent or expired forecasts and reports unknown segments and eligibility. The workspace displays both.
 - [x] The backend applies and tests the threshold, segment and recommendation interpretations in [Architecture](docs/architecture.md).
-- [ ] Complete provider licensing, hosted quota and production controls before public delivery.
+- [x] Verify provider permissions, apply shared production quotas and test live trips on the public host. [Release verification](docs/api-validation.md#live-production-release)
 
 - [x] Phase 4 verifies keyboard autocomplete, departure conversion at the origin, route and checkpoint selection, and five responsive layouts with deterministic data.
 - [x] Phase 6 verifies the functional requirements against the running application and offline provider fixtures. The 10, 25 and 50-mile intervals also run through the API on a long trip. Browser checks cover touch, 320 px reflow, offline interruption, refresh, keyboard access and forecast updates.

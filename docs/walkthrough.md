@@ -4,10 +4,10 @@ Aim for about 7 minutes 30 seconds. Record the workspace and one architecture ta
 
 ## Prepare the demonstration
 
-1. Check the [hosted workspace](https://routecast-weather-routing.vercel.app/) in a signed-out window before recording. Use the live instructions only after the public workflow has returned real routes and weather. Record the actual result, route count, checkpoint data and availability shown on the day.
-2. First live candidate, pending verification: Richmond, VA → Baltimore, MD. Try a departure 30–60 minutes ahead in the origin's time zone, 35,000 lb and 25-mile checkpoints. Backup candidate, also pending live verification: Columbus, OH → Cincinnati, OH, 30,000 lb and 10-mile checkpoints. Enter city names, select the suggestions and make one analysis per rehearsal. If the first trip returns fewer options, state the actual count.
+1. Check the [hosted workspace](https://routecast-weather-routing.vercel.app/) in a signed-out window before recording. Describe the actual route count and forecasts the app shows that day.
+2. Use **Richmond, VA → Baltimore, MD**, a departure 30–60 minutes ahead in the origin's time zone, 35,000 lb and 25-mile checkpoints. The live smoke test returned three alternatives. The verified backup is **Richmond, VA → Charlotte, NC**, 29,000 lb and 50-mile checkpoints, which also returned three. Use Columbus, OH → Cincinnati, OH at 41,000 lb and 10 miles to demonstrate how the app handles a shortfall. That test returned two alternatives. Select the city suggestions and analyze once per run.
 3. The verified offline fallback is Baltimore, MD → Pittsburgh, PA using clearly labeled browser fixtures. From `frontend/`, run `ROUTECAST_CAPTURE_DIR=/tmp/routecast-walkthrough npm run test:browser -- --headed --grep "captures the desktop"` to rehearse and capture it. The browser test feeds deterministic responses through the workspace. For narration with manual control, launch the same test with `--debug` and step through the actions in the Playwright inspector. Introduce this explicitly as fixture playback. Never describe those routes or forecasts as live.
-4. Put Routecast and the repository README in separate tabs before recording. Review the [provider release status](api-validation.md) before describing the hosted configuration. If live analysis is gated, show the status first and label the fixture section.
+4. Put Routecast and the repository README in separate tabs before recording. Review the [live release checks](api-validation.md#live-production-release) before describing the hosted configuration. Label any fixture fallback on screen.
 
 ## Suggested narration and actions
 

@@ -2,9 +2,9 @@
 
 Routecast is a weather-aware truck route planner. It compares truck routes using forecast conditions at the truck's estimated arrival at each checkpoint. A separate map overlay shows wind, rain and snowfall across the route corridor for the next 48 hours.
 
-**Hosted workspace** · [Routecast](https://routecast-weather-routing.vercel.app/)
+**Live application** · [Routecast](https://routecast-weather-routing.vercel.app/)
 
-**Release status** · The hosted workspace and API can be checked independently. Live trip analysis is gated on provider account verification and a durable shared quota store. The automated suite uses explicitly labeled fixtures.
+Try Richmond, VA to Baltimore, MD with a departure 30–60 minutes ahead, 35,000 lb of cargo and 25-mile checkpoints. The hosted app uses live HERE and Open-Meteo data. The automated suite uses deterministic fixtures.
 
 ## Features
 
@@ -68,7 +68,7 @@ The backend interpolates wind at the ETA, uses precipitation from the hourly int
 
 `frontend/` contains React, TypeScript, Vite, MapLibre and browser tests. `backend/` contains function-based Django views, the provider adapters, quota and forecast logic, and offline Python tests. `docs/` records the API, design decisions, release checks and walkthrough.
 
-Vercel serves the Vite build and rewrites `/api/` to the Django project on the same browser origin. The overlay reuses its raster buffer and clip path. Weather calls batch and deduplicate coordinates and reuse fresh data. Explicit request, geometry, deadline and response limits bound the work. Production uses CSRF, restricted browser origins, a Content Security Policy and fail-closed shared quotas. [Architecture](docs/architecture.md) · [Security](SECURITY.md)
+Vercel serves the Vite build and rewrites `/api/` to the Django project on the same browser origin. The overlay reuses its raster buffer and clip path. Weather calls batch and deduplicate coordinates and reuse fresh data. Explicit request, geometry, deadline and response limits bound the work. Production uses CSRF, restricted browser origins, a Content Security Policy and fail-closed shared quotas on Upstash Redis over TLS. [Architecture](docs/architecture.md) · [Security](SECURITY.md)
 
 ```sh
 # In backend/, with the Python virtual environment active
