@@ -1,0 +1,32 @@
+# Threat model
+
+Assets include HERE credentials, MapTiler quota, provider budgets, address and trip data, code and dependencies, and recommendation integrity. Browser input and external responses are untrusted. The backend, browser, ingress and provider networks are separate trust boundaries. Phase 1 exposes a no-store health resource locally. The routing and forecast controls below are release requirements.
+
+| Threat | Controls and verification |
+| --- | --- |
+| Server API key exposure | Set runtime-only secrets in the backend environment. Test built artifacts and public module delivery for forbidden variables. Vite disables automatic env prefixes and maps exactly one browser key. Restrict MapTiler origins and separate keys where possible. |
+| SQL injection | No database in Phase 1. Use parameterized ORM queries if a database is later justified. Never interpolate requests into SQL. |
+| XSS | Render provider labels as text, including MapLibre popups. Avoid untrusted HTML. Configure a tested CSP that permits only required tiles, assets and map workers. Test malicious-looking labels as escaped text. |
+| CSRF | Keep same-origin HTTPS and Django CSRF middleware. Future POST analysis consumes quota even without accounts. Protect that handler with CSRF and trusted-origin checks and test rejected cross-site and missing-token requests. Avoid exemptions implied by REST framework decorators. |
+| CORS misconfiguration | Prefer a same-origin proxy. Add no global CORS rule. If a separate browser origin becomes necessary, explicitly allow known origins and methods and verify preflight behavior. |
+| SSRF | Allowlist fixed HTTPS origins and paths. Never accept caller-supplied provider URLs or follow upstream redirects. Pass encoded query parameters, validate every configured origin and keep egress scoped where available. |
+| API abuse, rate limiting and costly upstream use | Apply ingress limits, debounce suggestions, and use an atomic shared limiter to reserve weighted provider costs before work. Account for weather sites over HTTP request count, enforce global and per-client windows and validate handling of 429 and quota exhaustion. Ignore untrusted forwarded client addresses. |
+| Denial of service and input validation | Reject oversized or malformed bodies, invalid numerics, ambiguous dates, unsupported locations and oversized routes. Bound provider bytes, geometry vertices, points, time and outbound concurrency. Return structured errors and allow trusted infrastructure to impose a hard body limit. |
+| Dependency vulnerabilities and supply-chain risks | Lock dependencies, use a supported runtime and the project venv, audit npm and Python locks, review changes and scan for vulnerable and suspicious code. Use least-privilege CI environments. Pin approved CI actions when introduced. |
+| Sensitive logging and disclosure | Do not log keys, URLs carrying keys, raw addresses, coordinates supplied by users, or raw provider responses. Record an opaque request ID, operation, status class, durations and counts. Verify media and errors also contain no credentials. |
+| Git secret leakage | Ignore real env files, the private PDF and probe outputs. Check the index, scan staged changes and scan reachable history. When leakage is confirmed, revoke or rotate first and coordinate remediation before any history rewrite. |
+| Insecure production defaults | Require a secret and explicit hosts, keep debug off, redirect to HTTPS, use secure cookies and verify forwarded scheme handling and HSTS. Disable admin, auth, debug endpoints and the browsable API when unused. |
+| Cache poisoning | Canonical keys include provider, variables, validated coordinates, window, model and schema version. Validate normalized data before insertion, cap TTL and payload size and keep cache isolated from input and secret configuration. |
+| Unsafe recommendation | Validate units, timestamps, returned geometry and restrictions. Forbid recommendation with No Travel, critical truck notices or insufficient weather coverage. Distinguish weather at arrival from the corridor's fixed-time forecast. Test boundary, expiry and partial-route behavior. |
+
+## Initial budgets for later implementation
+
+| Control | Starting point |
+| --- | --- |
+| Ingress | 16 KiB body. Five suggestions per response, query/address up to 128 chars, provider IDs up to 256 chars. |
+| Routing | One routing request per analysis, no more than three returned options. Start with a 750-mile maximum per route and a maximum of 80 checkpoints per route. Apply an upfront straight-line bound before expensive provider work and a road-miles bound after routing. |
+| Weather | Cap at 300 unique sites per analysis across routes and overlay. Batch to fit documented provider constraints and a conservative URL budget, with at most three concurrent calls per analysis and shorter windows when possible. Preserve checkpoint coverage first and expose overlay coverage limits. |
+| Transport | HTTPS with certificate verification, 2 s connect, 5 s read and a 12 s overall application deadline. No retries by default for interactive work. Cap and validate decoded provider data independently of response headers. |
+| Output and quotas | Target at most 1.5 MB for a bounded analysis. Configure per-provider global window budgets below account limits and test limits end to end before release. Treat temporary errors and quota exhaustion as unavailable. |
+
+These budgets are proposals, except Django's 16 KiB memory limit on parsed request bodies. Reverse-proxy and platform ingress limits still need configuration. No routing, weather or quota infrastructure is active in Phase 1.

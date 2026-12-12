@@ -1,0 +1,5 @@
+-c requirements.txt
+pip-audit>=2.9,<3
+pytest>=9,<10
+pytest-django>=4.11,<5
+ruff>=0.15,<1
