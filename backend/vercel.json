@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "uv pip sync requirements.txt",
+  "regions": ["iad1"],
+  "functions": {
+    "spotter/wsgi.py": {
+      "maxDuration": 15,
+      "excludeFiles": "{tests/**,requirements-dev.*}"
+    }
+  }
+}

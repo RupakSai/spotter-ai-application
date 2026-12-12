@@ -1,27 +1,33 @@
-# Spotter truck routing assessment
+# Routecast
 
-A weather-aware trip planner with a React/TypeScript frontend and Django REST API. The backend resolves locations, analyzes truck routes against arrival-time weather forecasts, and recommends an eligible route. Routecast provides trip planning, route comparisons, and an interactive map with a 0–48 hour wind, rain and snow forecast along all returned routes. Automated tests run offline.
+Routecast is a weather-aware truck route planner. It compares truck routes using forecast conditions at the truck's estimated arrival at each checkpoint. A separate map overlay shows wind, rain and snowfall across the route corridor for the next 48 hours.
+
+**Hosted workspace** · [Routecast](https://routecast-weather-routing.vercel.app/)
+
+**Release status** · The hosted workspace and API can be checked independently. Live trip analysis is gated on provider account verification and a durable shared quota store. The automated suite uses explicitly labeled fixtures.
+
+## Features
+
+- Address suggestions and resolution, with departure interpreted in the origin's time zone. Cargo is entered in pounds.
+- Up to three distinct HERE truck routes. Alternatives include arrival time, risk mileage, forecast coverage and truck notices.
+- Checkpoints at 10, 25 or 50 miles, with estimates based on provider section and span timings. Each checkpoint uses the weather forecast for its own ETA.
+- A MapLibre route and checkpoint map with 49 preloaded forecast frames. Inspect wind, rain and snowfall from +0 to +48 hours without rerunning the trip or changing its recommendation.
 
 ## Run locally
 
-Use Python 3.12 and Node 24 LTS. The current Node patch is pinned in .nvmrc. Use `nvm install && nvm use` if nvm is available. Use npm 11.10 or newer when updating dependencies so npm enforces the seven-day minimum release age. To leave a global Node installation untouched, use a project-local runtime from the repository root:
+Use Python 3.12 and Node 24 LTS. With nvm, `nvm install && nvm use` selects the version in `.nvmrc`. Use npm 11.10 or later when updating dependencies to enforce the release-age policy.
 
-```sh
-npm install --prefix .local/runtime --no-audit --no-fund "node@$(cat .nvmrc)"
-export PATH="$PWD/.local/runtime/node_modules/.bin:$PATH"
-node --version
-```
-
-Start Django from the repository root in one terminal:
+Start Django from the repository root:
 
 ```sh
 python3.12 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r backend/requirements.txt -r backend/requirements-dev.txt
-DJANGO_DEBUG=1 python backend/manage.py runserver 127.0.0.1:8000
+DJANGO_DEBUG=1 HERE_LIVE_ENABLED=0 OPEN_METEO_LIVE_ENABLED=0 \
+  python backend/manage.py runserver 127.0.0.1:8000
 ```
 
-Start Vite from the repository root in a second terminal, with Node 24 selected there too:
+Run Vite in a second terminal:
 
 ```sh
 cd frontend
@@ -29,51 +35,63 @@ npm ci
 npm run dev
 ```
 
-Open the local app and check for “Service online.” Vite proxies /api/ through to Django. Checking health needs no database or provider keys. [Local app](http://127.0.0.1:5173/) · [Django health](http://127.0.0.1:8000/api/health/)
+Open the workspace at [localhost:5173](http://127.0.0.1:5173/). Vite proxies `/api/` to Django. Health checks, builds and offline tests require no provider credentials. Configure local live providers only after reviewing the [provider gate](docs/api-validation.md).
 
-## Environment
+### Environment
 
-Keep existing .env files private and intact. If starting without one, use .env.example as a reference and set only the variables needed. Django reads process environment settings. Set DJANGO_DEBUG=1 only for local development. When debug is off, Django requires a strong DJANGO_SECRET_KEY and explicit DJANGO_ALLOWED_HOSTS. Turn on DJANGO_TRUST_PROXY_SSL_HEADER only once the ingress is confirmed to sanitize and set the forwarded scheme. If a trusted rewrite changes the upstream host, set DJANGO_CSRF_TRUSTED_ORIGINS to the exact HTTPS browser origin, without a trailing slash.
+| Setting | Purpose |
+| --- | --- |
+| `MAPTILER_API_KEY` | Browser key. Vite reads the repository-root `.env` locally and maps only this value into the bundle. Allow only the intended hostnames in MapTiler. |
+| `HERE_API_KEY`, `HERE_LIVE_ENABLED` | Server-side routing and location credential plus its explicit enable flag. |
+| `HERE_CALLS_PER_SECOND`, `HERE_CALLS_PER_MINUTE`, `HERE_CALLS_PER_DAY`, `HERE_CALLS_PER_MONTH`, `HERE_ROUTE_REQUEST_UNITS` | Shared HERE reservation ceilings and the verified cost weight of a truck routing request. |
+| `OPEN_METEO_BASE_URL`, `OPEN_METEO_LIVE_ENABLED`, `OPEN_METEO_SITES_PER_MINUTE`, `OPEN_METEO_SITES_PER_HOUR`, `OPEN_METEO_SITES_PER_DAY` | Forecast endpoint, enable flag and site-weighted caps. The backend accepts the allowlisted HTTPS Open-Meteo endpoint. |
+| `HERE_RATE_LIMIT_REDIS_URL` | Dedicated shared TLS Redis URL for both providers and metered API admission. Required for live production. |
+| `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_TRUST_PROXY_SSL_HEADER` | Server-only secret, exact hosts and origins, and explicit trust for a verified TLS ingress. Production uses `DJANGO_DEBUG=0`. |
 
-Vite maps only the MapTiler browser credential. Django reads the HERE key from its process environment. The app builds, serves health, and runs its offline tests without a real key.
+Django reads the process environment. Use the placeholders in [.env.example](.env.example) as a reference and keep real values out of Git.
 
-Live HERE access defaults to off. The project owner confirmed permission for the assessment. After account metering is verified, supply the key through the private environment, set `HERE_LIVE_ENABLED=1`, and set `HERE_ROUTE_REQUEST_UNITS` to the verified cost of requesting a primary route and two alternatives. Set `HERE_CALLS_PER_SECOND`, `HERE_CALLS_PER_MINUTE`, `HERE_CALLS_PER_DAY` and `HERE_CALLS_PER_MONTH` to safe unit ceilings. The monthly limiter resets at UTC calendar-month boundaries. Provider-enabled production requires a dedicated, shared TLS Redis quota store using a direct `rediss://` URL. [Provider gate](docs/api-validation.md#phases-6-and-7-account-gate)
+## Routing and weather
 
-Django reads `OPEN_METEO_BASE_URL` from its process environment and allows only `https://api.open-meteo.com/v1`. The local default enables forecasts. Production requires `OPEN_METEO_LIVE_ENABLED=1` after terms are confirmed, configured site-unit budgets using `OPEN_METEO_SITES_PER_MINUTE`, `OPEN_METEO_SITES_PER_HOUR`, and `OPEN_METEO_SITES_PER_DAY`, and the shared TLS quota store. `OPEN_METEO_BATCH_SIZE` and `OPEN_METEO_CONCURRENCY` configure bounded transport. Provider failures preserve the routing response and mark affected weather unknown.
+| Condition | Low | Moderate | High | Severe | No Travel |
+| --- | --- | --- | --- | --- | --- |
+| Wind, mph | below 25 | 25 to below 35 | 35 to below 45 | 45 to below 55 | 55 or above |
+| Rain, in/hr | below 0.10 | 0.10 to below 0.25 | 0.25 to below 0.50 | 0.50–1.00 | above 1.00 |
+| Snow, in/hr | below 0.5 | 0.5 to below 1 | 1 to below 2 | 2–3 | above 3 |
 
-The forecast timeline starts at the current UTC forecast hour when analyzed and displays the selected time in the origin zone. Its overlay uses a single time across the map. The recommendation and checkpoint details continue to use forecasts at each estimated arrival. The app displays missing coverage with hatching and a text label. Moving the timeline reads the 49 frames already loaded.
+Wind from 45 to below 55 mph is No Travel for cargo above 30,000 lb. Wind from 35 to below 45 mph is at least Severe for cargo above 40,000 lb. The highest applicable risk wins. Cargo weight affects weather risk. HERE uses its default vehicle profile for road restrictions.
 
-## Checks
+Django excludes routes with No Travel, critical truck notices, incomplete weather coverage or unreliable ETA matching. It orders eligible routes by **fewest Severe miles → fewest High miles → lowest distance-weighted average risk → shortest travel time**. Routing, weather and timing estimates support comparison and can change during a trip.
 
-From backend/ with the virtual environment active:
+The backend interpolates wind at the ETA, uses precipitation from the hourly interval ending at the forecast timestamp, and includes the final partial checkpoint interval in mileage. The overlay interpolates individual forecast variables inside a buffered union of the returned routes. Missing cells are marked and shared roads do not amplify the colours.
+
+## Architecture and verification
+
+`frontend/` contains React, TypeScript, Vite, MapLibre and browser tests. `backend/` contains function-based Django views, the provider adapters, quota and forecast logic, and offline Python tests. `docs/` records the API, design decisions, release checks and walkthrough.
+
+Vercel serves the Vite build and rewrites `/api/` to the Django project on the same browser origin. The overlay reuses its raster buffer and clip path. Weather calls batch and deduplicate coordinates and reuse fresh data. Explicit request, geometry, deadline and response limits bound the work. Production uses CSRF, restricted browser origins, a Content Security Policy and fail-closed shared quotas. [Architecture](docs/architecture.md) · [Security](SECURITY.md)
 
 ```sh
+# In backend/, with the Python virtual environment active
 DJANGO_DEBUG=1 pytest --cov=spotter.views --cov-branch --cov-fail-under=90
 ruff check .
 ruff format --check .
+python -m pip check
 pip-audit -r requirements.txt -r requirements-dev.txt
 bandit -r spotter manage.py
-```
 
-From frontend/ with Node 24 active:
-
-```sh
+# In frontend/
+npm ci
+npm test -- --coverage
 npm run lint
 npm run format:check
-npm test -- --coverage
-npm run test:browser
 npm run build
+npx playwright install chromium
+ROUTECAST_PREVIEW=1 npm run test:browser
 npm audit --audit-level=low
 ```
 
-Run `ROUTECAST_PREVIEW=1 npm run test:browser` after the build to exercise the production headers. The timing tests log the first slider update and warm median, p95 and worst update. The optional capture is separate from the browser suite.
+The demo supports US locations and routes up to 750 miles. Provider availability, route count, time-zone boundaries and forecast coverage can affect results. The corridor is a coarse model visualization. Narrow local weather effects can fall between samples.
 
-Run a redacted secret scan over staged changes before committing with `gitleaks git --staged --redact`. Update Python lock files from the input manifests with pip-tools when dependencies change.
+Roads and locations use [HERE](https://www.here.com/). Basemap credits appear on the map for [MapTiler](https://www.maptiler.com/) and OpenStreetMap contributors. Weather is from [Open-Meteo](https://open-meteo.com/en/licence) and is converted, interpolated and summarized by Routecast.
 
-## Project documents
-
-- [Requirements](REQUIREMENTS.md)
-- [Phase roadmap](PLAN.md)
-- [Architecture and API contract](docs/architecture.md)
-- [Provider validation](docs/api-validation.md)
-- [Security](SECURITY.md) and [threat model](docs/security/threat-model.md)
+[Requirements](REQUIREMENTS.md) · [Provider verification](docs/api-validation.md) · [Walkthrough](docs/walkthrough.md) · [Roadmap](PLAN.md)
