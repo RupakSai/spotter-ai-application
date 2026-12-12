@@ -1,6 +1,6 @@
 # Spotter truck routing assessment
 
-A weather-aware trip planner with a React/TypeScript frontend and Django REST API. Phase 1 includes the local app foundation and a live health check. Routing, forecasts, risk scoring and the interactive map follow in the authorized phases.
+A weather-aware trip planner with a React/TypeScript frontend and Django REST API. Phase 2 includes the local foundation and HERE-backed location and truck-route analysis, with offline tests. Forecast risk and the interactive map follow in later phases.
 
 ## Run locally
 
@@ -33,19 +33,22 @@ Open [the local app](http://127.0.0.1:5173/) and check for “Routing API connec
 
 ## Environment
 
-Keep existing .env files private and intact. If starting without one, use .env.example as a reference and set only the variables needed. Django reads process environment settings. Set DJANGO_DEBUG=1 only for local development. When debug is off, Django requires a strong DJANGO_SECRET_KEY and explicit DJANGO_ALLOWED_HOSTS. Turn on DJANGO_TRUST_PROXY_SSL_HEADER only once the ingress is confirmed to sanitize and set the forwarded scheme.
+Keep existing .env files private and intact. If starting without one, use .env.example as a reference and set only the variables needed. Django reads process environment settings. Set DJANGO_DEBUG=1 only for local development. When debug is off, Django requires a strong DJANGO_SECRET_KEY and explicit DJANGO_ALLOWED_HOSTS. Turn on DJANGO_TRUST_PROXY_SSL_HEADER only once the ingress is confirmed to sanitize and set the forwarded scheme. If a trusted rewrite changes the upstream host, set DJANGO_CSRF_TRUSTED_ORIGINS to the exact HTTPS browser origin, without a trailing slash.
 
-Vite loads the repository's MapTiler variable into the explicit browser definition. HERE credentials and the Open-Meteo URL stay server-side when those integrations are added. The Phase 1 app can build and run without configured keys.
+Vite maps only the MapTiler browser credential. Django reads the HERE key from its process environment. The app builds, serves health, and runs its offline tests without a real key.
+
+Live HERE access defaults to off. Keep it off until the provider confirms permitted use and account quotas. After confirmation, supply the key through the private process environment and set `HERE_LIVE_ENABLED=1` and the approved `HERE_CALLS_PER_SECOND`, `HERE_CALLS_PER_MINUTE`, and `HERE_CALLS_PER_DAY` budgets. Production additionally requires a shared TLS Redis quota store (direct `rediss://` URL). See the [routing API contract](docs/architecture.md#rest-contract).
 
 ## Checks
 
 From backend/ with the virtual environment active:
 
 ```sh
-DJANGO_DEBUG=1 pytest
+DJANGO_DEBUG=1 pytest --cov=spotter.views --cov-branch --cov-fail-under=90
 ruff check .
 ruff format --check .
 pip-audit -r requirements.txt -r requirements-dev.txt
+bandit -r spotter manage.py
 ```
 
 From frontend/ with Node 24 active:

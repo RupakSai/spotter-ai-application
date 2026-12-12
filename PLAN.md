@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phase 1 stops at the local scaffold, technical decisions and validation report.
+Each phase requires explicit authorization. Phases 1 and 2 are complete. Live HERE access remains gated on account confirmation.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -13,6 +13,10 @@ Each phase requires explicit authorization. Phase 1 stops at the local scaffold,
 | 7. Security audit and code review | Review threat model, validate real rate limits and cache isolation, run applicable security scans and fix findings | Bandit, pip-audit, npm audit, Semgrep, Gitleaks, authorized ZAP baseline and image scan if using containers |
 | 8. Deployment and final delivery | Confirm terms and budgets, configure Vercel or existing EC2, smoke test, publish reviewed repository and record Loom | GitHub and hosted app links, verified 5–10 minute walkthrough |
 
-## Phase 2 scope
+## Phase 2 result
 
-Implement the form-encoded request contract, address resolution and HERE Routing v8 adapter. Request time-aware truck routes with real alternatives and normalized notices. Validate and decode section and span geometry, reconcile totals, and place 10/25/50-mile checkpoints including endpoints. Keep weather and ranking gated for Phase 3. Test input validation, provider errors, count shortfalls, malformed geometry, span fallbacks, time offsets, restrictions and endpoint consistency. Confirm the account permits local development before expanding live validation.
+Function-based endpoints resolve US locations and generate distinct truck routes with normalized geometry, provider-timed checkpoints and critical restriction metadata. The implementation is verified offline with synthetic HERE responses. Production calls are gated by the provider access flag, configured quotas and a shared TLS quota store. Provider terms and account-specific limits remain listed in [API validation](docs/api-validation.md).
+
+## Phase 3 scope
+
+Use the normalized route and checkpoint schema to fetch and match weather to each ETA. Implement unit conversion, threshold boundaries and load overrides, interval mileage, weighted risk, the eligibility gate and exact ranking order. Cover null and expired forecasts, out-of-horizon and all-unsafe trips, and each ranking tie-break. Keep provider use within the documented authorization and quota limits.

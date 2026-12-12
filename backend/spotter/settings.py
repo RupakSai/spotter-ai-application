@@ -1,7 +1,10 @@
 import os
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.utils import get_random_secret_key
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or (get_random_secret_key() if DEBUG else "")
@@ -23,6 +26,7 @@ INSTALLED_APPS = ["rest_framework"]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
+    "spotter.views.routing_request_limits",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -45,3 +49,83 @@ CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
 if os.environ.get("DJANGO_TRUST_PROXY_SSL_HEADER") == "1":
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+DATA_UPLOAD_MAX_NUMBER_FIELDS = 16
+CSRF_FAILURE_VIEW = "spotter.views.csrf_failure"
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+for origin in CSRF_TRUSTED_ORIGINS:
+    try:
+        parsed = urlsplit(origin)
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or "*" in parsed.hostname
+            or parsed.username is not None
+            or parsed.port == 0
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError
+    except ValueError:
+        raise ImproperlyConfigured("Set exact HTTPS origins for Django CSRF trust.") from None
+
+HERE_LIVE_ENABLED = os.environ.get("HERE_LIVE_ENABLED") == "1"
+HERE_API_KEY = os.environ.get("HERE_API_KEY", "")
+HERE_RATE_LIMIT_REDIS_URL = os.environ.get("HERE_RATE_LIMIT_REDIS_URL", "")
+HERE_QUOTAS = {
+    1: os.environ.get("HERE_CALLS_PER_SECOND", "3" if DEBUG else ""),
+    60: os.environ.get("HERE_CALLS_PER_MINUTE", "30" if DEBUG else ""),
+    86_400: os.environ.get("HERE_CALLS_PER_DAY", "120" if DEBUG else ""),
+}
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
+    "here_limits": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "spotter-here-dev",
+        "OPTIONS": {"MAX_ENTRIES": 10_000},
+    },
+}
+if HERE_RATE_LIMIT_REDIS_URL:
+    try:
+        quota_store = urlsplit(HERE_RATE_LIMIT_REDIS_URL)
+        if (
+            quota_store.scheme != "rediss"
+            or not quota_store.hostname
+            or (quota_store.query or quota_store.fragment or quota_store.port == 0)
+        ):
+            raise ValueError
+    except ValueError:
+        raise ImproperlyConfigured("The HERE quota store needs a direct rediss URL.") from None
+    CACHES["here_limits"] = {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": HERE_RATE_LIMIT_REDIS_URL,
+        "KEY_PREFIX": "spotter-here",
+        "OPTIONS": {
+            "socket_connect_timeout": 0.25,
+            "socket_timeout": 0.25,
+            "ssl_cert_reqs": "required",
+            "ssl_check_hostname": True,
+            "retry": Retry(NoBackoff(), 0),
+        },
+    }
+
+# Provider and development access logs can contain credentials or customer addresses.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"discard_provider_urls": {"class": "logging.NullHandler"}},
+    "filters": {"application_records": {"()": "logging.Filter", "name": "spotter"}},
+    "loggers": {
+        name: {
+            "handlers": ["discard_provider_urls"],
+            "filters": ["application_records"],
+            "propagate": False,
+        }
+        for name in ("httpx", "httpcore", "django.server", "django.security.csrf")
+    },
+}

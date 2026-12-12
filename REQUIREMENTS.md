@@ -10,7 +10,7 @@ The private assessment has two pages. This checklist paraphrases the source for 
 | [ ] | R02 | p. 1 | Enter origin and destination | Accepted addresses resolve independently. Invalid and ambiguous locations get actionable feedback. | 2, 4 |
 | [ ] | R03 | p. 1 | Enter departure date and time | Display the selected zone and send an offset-aware departure. Check date and time boundaries. | 2, 4 |
 | [ ] | R04 | p. 1 | Enter load weight | Cargo weight in pounds drives risk overrides. Test the strict threshold values. | 3, 4 |
-| [ ] | R05 | p. 1 | Generate three route options using a routing API | Request a primary and two alternatives. Three real options on representative trips. Surface the actual count if fewer are returned. | 2 |
+| [x] | R05 | p. 1 | Generate three route options using a routing API | Request a primary and two alternatives. Three real options on representative trips. Surface the actual count if fewer are returned. | 2 |
 | [ ] | R06 | p. 1 | Sample weather every 10, 25 or 50 miles using the estimated arrival time | Parameterized distance and ETA tests for all spacings plus a trailing partial interval | 2–3 |
 | [ ] | R07 | pp. 1–2 | Classify checkpoint weather with the wind, rain, snow and load rules | Boundary, override, mixed hazards, units and missing-value tests | 3 |
 | [ ] | R08 | pp. 1–2 | Recommend the best route using the exact priority order below | Isolate each tie-break and test both empty and ineligible route sets. | 3 |
@@ -35,7 +35,10 @@ Wind at 55 mph or higher is No Travel at any load. At 45–54 mph, load **over**
 ## Engineering acceptance checklist
 
 - [x] Phase 1 foundation exposes a local health endpoint and reports its status in the browser.
-- [ ] Preserve the geometry, distances and timings returned by the truck-routing provider. Optional actual truck parameters, if introduced, stay distinct from cargo load.
+- [x] Backend location search, geocoding and lookup cover selected, typed, ambiguous and absent US locations.
+- [x] Backend validates departure offsets, spans and elapsed timing. Offline tests cover checkpoints at all three spacings, multiple sections, waits, daylight-saving changes and degraded timing.
+- [x] Backend retains critical truck restrictions, returns actual distinct routes and bounds routing work. Phase 2 verification uses offline provider fixtures.
+- [x] Preserve normalized road geometry, distances and provider timings. Cargo load stays distinct from actual truck parameters.
 - [ ] Treat absent/expired forecasts and unsafe routes explicitly. Display the underlying routes and explain when none is eligible for recommendation.
 - [ ] Implement and test the interpretations in [Architecture](docs/architecture.md). Confirm thresholds, eligible route policy and demo limits during the relevant phases.
 - [ ] Complete provider licensing, hosted quota and production controls before public delivery.

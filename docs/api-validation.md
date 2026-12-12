@@ -55,6 +55,10 @@ MapTiler requires linked text attribution for its data and OpenStreetMap where u
 
 [Origin restrictions](https://docs.maptiler.com/guides/developer/credentials/api-key/) · [Attribution](https://docs.maptiler.com/guides/map-design/attribution/add-attribution/) · [Pricing](https://www.maptiler.com/cloud/pricing/) · [MapLibre examples](https://maplibre.org/maplibre-gl-js/docs/examples/)
 
-## Decision for Phase 2
+## Phase 2 licensing and verification status
 
-The live responses support the proposed contracts and an offline-first integration. HERE plan/usage confirmation gates further HERE calls for this application. The applicable licenses and shared weighted quotas gate public hosting. The local scaffold has no provider-facing API endpoints.
+Phase 2 rechecked official plan and pricing guidance. The public HERE materials establish the Base Plan restrictions and the retirement of the Limited Plan. The public pages do not establish this app ID's contract or quotas. Before enabling live HERE traffic, confirm in the account or with HERE that this app ID covers local hiring-assessment validation and the intended hosted truck-weather route comparison, including displaying geometry on MapTiler and retaining or caching provider results if needed. Confirm the app's per-service burst and sustained limits, included monthly transactions, overage rates, and how alternate routes are metered. Set the aggregate application ceilings below those limits. No live HERE requests ran in Phase 2. All automated provider tests used synthetic responses.
+
+The hosted decision still needs confirmation that the intended audience and use qualify under Open-Meteo's endpoint terms, the MapTiler plan and Vercel Hobby terms, or a plan or fallback covering that use. Protect provider budgets at ingress as well as with shared application quotas. Vercel's Hobby WAF documents one fixed-window rate rule per project. It cannot meter downstream provider work by itself.
+
+[HERE pricing](https://www.here.com/get-started/pricing) · [Base Plan restrictions](https://www.here.com/get-started/pricing/base-plan-restrictions) · [Open-Meteo terms](https://open-meteo.com/en/terms) · [MapTiler Cloud pricing](https://www.maptiler.com/cloud/pricing/) · [Vercel WAF limits](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
