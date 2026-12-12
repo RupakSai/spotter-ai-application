@@ -16,9 +16,9 @@ The private assessment has two pages. This checklist paraphrases the source for 
 | [x] | R08 | pp. 1–2 | Recommend the best route using the exact priority order below | Isolate each tie-break and test both empty and ineligible route sets. | 3 |
 | [x] | R09 | p. 1 | Map all routes, checkpoints, risks, ETAs and route summaries | Browser test for route visibility, selected route, checkpoints and summary consistency | 4 |
 | [x] | R10 | p. 1 | Trip-corridor weather heatmap with a 0–48 hour slider | Verified with offline forecasts and Playwright for wind, rain and snow, missing data, keyboard endpoints, unchanged recommendations and no fetches on slider movement. | 5 |
-| [ ] | R11 | p. 2 | GitHub repository | Reviewed public repository with lock files and setup documentation | 8 |
-| [ ] | R12 | p. 2 | Hosted application | Smoke test the deployed demo on its public URL. | 8 |
-| [ ] | R13 | p. 2 | 5–10 minute Loom walkthrough | Share a working link and verify the recording shows the main flow and engineering decisions. | 8 |
+| [x] | R11 | p. 2 | GitHub repository | Public main branch verified by unauthenticated clone and offline build. | 8 |
+| [ ] | R12 | p. 2 | Hosted application | The public workspace and Django API are reachable. Live routing and weather verification remain gated. | 8 |
+| [ ] | R13 | p. 2 | 5–10 minute Loom walkthrough | Recording plan and timed narration are ready. The owner will record and share the narrated Loom. | 8 |
 
 The client permits third-party routing, geocoding and weather services. Prioritize correctness and clarity over extra features. Evaluation weights are **40%** routing, weather, risk and recommendations, **40%** interface, map and heatmap performance, **15%** code quality, and **5%** documentation and walkthrough. Validate the main workflow first, then map/slider responsiveness, then review and delivery.
 

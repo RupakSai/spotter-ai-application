@@ -38,3 +38,7 @@ Chrome and Django verified the original product requirements with deterministic 
 ## Phase 7 result
 
 Production response headers and cross-origin request checks protect the browser workspace and metered API. HERE reserves the configured transaction weights across second, minute, day and calendar-month budgets and shares a rate-limit cooldown. Production-equivalent loopback requests and a local TLS Redis concurrency test verified the controls. The final run passed 247 offline backend tests, one separate TLS Redis test, 29 frontend tests and 12 browser tests. Critical frontend coverage reached 96.92% statements and 90.31% branches. Backend view coverage was 95.46%. Hosting and live account checks remain in Phase 8. [Security findings](docs/security/threat-model.md#phase-7-verification)
+
+## Phase 8 release status
+
+The public GitHub repository and Vercel workspace are available. Signed-out Chrome verified the live basemap on desktop and mobile. The same-origin Django API passed health and security checks, and the forecast adapter independently returned real 49-hour data. Production trip requests remain gated until the durable TLS Redis integration and the HERE account's usage and overage controls are verified. The final live trip smoke test and narrated Loom remain open. [Provider verification](docs/api-validation.md#phase-8-release-verification) · [Walkthrough](docs/walkthrough.md)

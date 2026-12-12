@@ -86,9 +86,12 @@ npm run lint
 npm run format:check
 npm run build
 npx playwright install chromium
+MAPTILER_API_KEY=fixture-basemap-key npm run build
 ROUTECAST_PREVIEW=1 npm run test:browser
 npm audit --audit-level=low
 ```
+
+The second build uses a dummy basemap value so Playwright can intercept style and tile requests. Use the regular build for an actual deployment.
 
 The demo supports US locations and routes up to 750 miles. Provider availability, route count, time-zone boundaries and forecast coverage can affect results. The corridor is a coarse model visualization. Narrow local weather effects can fall between samples.
 
