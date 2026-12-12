@@ -27,11 +27,11 @@ it("rejects malformed suggestions and location coordinates before they reach the
     .mockResolvedValueOnce(Response.json({ id: "a", label: "Place" }));
   vi.stubGlobal("fetch", fetch);
   const signal = new AbortController().signal;
-  await expect(suggest("Place", signal)).rejects.toThrow("invalid response");
-  await expect(suggest("Place", signal)).rejects.toThrow("invalid response");
+  await expect(suggest("Place", signal)).rejects.toThrow("unexpected response");
+  await expect(suggest("Place", signal)).rejects.toThrow("unexpected response");
   for (let i = 0; i < 3; i++)
     await expect(resolveOrigin("Place", undefined, signal)).rejects.toThrow(
-      "invalid response",
+      "unexpected response",
     );
 });
 
@@ -66,8 +66,8 @@ it("handles malformed upstream errors and successful response envelopes", async 
   vi.stubGlobal("fetch", fetch);
   const signal = new AbortController().signal;
   await expect(suggest("A City", signal)).rejects.toBeInstanceOf(ApiError);
-  await expect(checkHealth(signal)).rejects.toThrow("invalid response");
+  await expect(checkHealth(signal)).rejects.toThrow("unexpected response");
   await expect(analyzeTrip(new URLSearchParams(), signal)).rejects.toThrow(
-    "invalid response",
+    "came back incomplete",
   );
 });

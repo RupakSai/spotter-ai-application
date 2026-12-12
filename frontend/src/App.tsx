@@ -1,12 +1,4 @@
-import {
-  CircleDot,
-  Clock3,
-  Gauge,
-  MapPin,
-  Route,
-  Search,
-  Truck,
-} from "lucide-react";
+import { CloudOff } from "lucide-react";
 import {
   lazy,
   Suspense,
@@ -14,32 +6,60 @@ import {
   useEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { analyzeTrip, ApiError, checkHealth, resolveOrigin } from "./api";
-import type { Analysis, Location, Spacing, Suggestion } from "./api";
-import { LocationField } from "./LocationField";
-import { CheckpointDetail, RiskLegend, TripResults } from "./TripResults";
+import type { Analysis, Location, Spacing } from "./api";
+import { CheckpointCard } from "./CheckpointCard";
+import { routeName } from "./routeSummary";
+import { Sheet } from "./Sheet";
+import type { Snap } from "./Sheet";
+import { TripPlanner } from "./TripPlanner";
+import type { Place } from "./TripPlanner";
+import { TripResults } from "./TripResults";
+import type { TripDetails } from "./TripResults";
 import {
   departureDefault,
   departureInstant,
   timeZoneAt,
   validateTrip,
-  zoneLabel,
 } from "./trip";
-
-interface Place {
-  text: string;
-  selection?: Suggestion;
-}
 
 const blankPlace: Place = { text: "" };
 const RouteMap = lazy(() =>
   import("./RouteMap").then((module) => ({ default: module.RouteMap })),
 );
+const compactQuery = "(max-width: 899px)";
+
+function useCompactLayout() {
+  return useSyncExternalStore(
+    (change) => {
+      const query = window.matchMedia?.(compactQuery);
+      query?.addEventListener("change", change);
+      return () => query?.removeEventListener("change", change);
+    },
+    () => window.matchMedia?.(compactQuery).matches ?? false,
+  );
+}
+
+function Brand() {
+  return (
+    <div className="brand">
+      <svg viewBox="0 0 28 28" aria-hidden="true" className="brand-mark">
+        <rect width="28" height="28" rx="8" />
+        <path d="M8.5 19.5c0-4 3-4.5 5.5-5s5.5-1 5.5-5" />
+        <circle cx="8.5" cy="19.5" r="2.2" />
+        <circle cx="19.5" cy="9.5" r="2.2" />
+      </svg>
+      <span>Routecast</span>
+    </div>
+  );
+}
 
 export function App() {
-  const [health, setHealth] = useState("Connecting…");
+  const compact = useCompactLayout();
+  const [online, setOnline] = useState<boolean | null>(null);
   const [origin, setOrigin] = useState<Place>(blankPlace);
   const [destination, setDestination] = useState<Place>(blankPlace);
   const [resolved, setResolved] = useState<Location>();
@@ -49,15 +69,20 @@ export function App() {
   const [weight, setWeight] = useState("35000");
   const [spacing, setSpacing] = useState<Spacing>("25");
   const [pending, setPending] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [stale, setStale] = useState(false);
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
-  const [choices, setChoices] = useState<Record<string, Suggestion[]>>({});
+  const [choices, setChoices] = useState<
+    Record<string, { id: string; label: string }[]>
+  >({});
   const [snapshot, setSnapshot] = useState<{
     analysis: Analysis;
-    zone: string;
+    trip: TripDetails;
     receivedAt: number;
   }>();
+  const [view, setView] = useState<"plan" | "results">("plan");
+  const [snap, setSnap] = useState<Snap>("full");
   const [forecastClock, setForecastClock] = useState(0);
   const [routeId, setRouteId] = useState<string | null>(null);
   const [checkpointIndex, setCheckpointIndex] = useState<number | null>(null);
@@ -70,6 +95,7 @@ export function App() {
   const corridorExpiry = Date.parse(analysis?.corridor?.expiresAt ?? "");
   const forecastExpired = routeExpiry <= currentTime;
   const corridorExpired = corridorExpiry <= currentTime;
+  const showResults = Boolean(snapshot) && view === "results";
 
   useEffect(() => {
     const next = Math.min(
@@ -87,18 +113,24 @@ export function App() {
     const controller = new AbortController();
     void checkHealth(controller.signal)
       .then((response) => {
-        if (!controller.signal.aborted)
-          setHealth(
-            response.status === "ok" ? "Service online" : "Service unavailable",
-          );
+        if (!controller.signal.aborted) setOnline(response.status === "ok");
       })
       .catch(() => {
-        if (!controller.signal.aborted) setHealth("Service unavailable");
+        if (!controller.signal.aborted) setOnline(false);
       });
     return () => controller.abort();
   }, []);
 
   useEffect(() => () => request.current?.abort(), []);
+
+  useEffect(() => {
+    if (!pending) return;
+    const timer = window.setTimeout(() => setSlow(true), 8000);
+    return () => {
+      window.clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [pending]);
 
   const updateZone = useCallback((location: Location) => {
     setResolved(location);
@@ -119,8 +151,10 @@ export function App() {
       }
       setError(failure.message);
     } else {
-      setError("The trip could not be analyzed. Please try again.");
+      setError("The trip couldn’t be checked. Please try again.");
     }
+    setView("plan");
+    setSnap("full");
   }, []);
 
   useEffect(() => {
@@ -166,14 +200,17 @@ export function App() {
     setDestination(place);
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (request.current || resolving) return;
     const invalid = validateTrip(origin.text, destination.text, weight);
     setFields(invalid);
     setChoices({});
     setError("");
-    if (Object.keys(invalid).length) return;
+    if (Object.keys(invalid).length) {
+      setView("plan");
+      return;
+    }
     const controller = new AbortController();
     request.current = controller;
     setPending(true);
@@ -190,8 +227,9 @@ export function App() {
       if (!resolved && (!date || !time)) {
         setFields({
           departureAt:
-            "Review the departure time in the resolved origin time zone.",
+            "We found the origin. Check the departure time in its local time zone, then compare again.",
         });
+        setView("plan");
         return;
       }
       const departureZone = timeZoneAt(location.coordinates);
@@ -205,6 +243,7 @@ export function App() {
               ? failure.message
               : "Choose a valid departure.",
         });
+        setView("plan");
         return;
       }
       const params = new URLSearchParams({
@@ -222,12 +261,21 @@ export function App() {
       if (controller.signal.aborted) return;
       setSnapshot({
         analysis: result,
-        zone: departureZone,
+        trip: {
+          origin: location.label,
+          destination: destination.selection?.label ?? destination.text.trim(),
+          departureAt,
+          zone: departureZone,
+          weight,
+          spacing,
+        },
         receivedAt: Date.now(),
       });
       setStale(false);
       setRouteId(result.recommendation.routeId ?? result.routes[0]?.id ?? null);
       setCheckpointIndex(null);
+      setView("results");
+      setSnap("half");
     } catch (failure) {
       if (!controller.signal.aborted) showApiError(failure);
     } finally {
@@ -238,240 +286,172 @@ export function App() {
     }
   }
 
-  const selectRoute = useCallback((id: string, checkpoint?: number) => {
-    setRouteId(id);
-    setCheckpointIndex(checkpoint ?? null);
-  }, []);
+  const selectRoute = useCallback(
+    (id: string, checkpoint?: number) => {
+      setRouteId(id);
+      setCheckpointIndex(checkpoint ?? null);
+      if (checkpoint !== undefined && compact) setSnap("peek");
+    },
+    [compact],
+  );
 
-  const selectedRoute = analysis?.routes.find((route) => route.id === routeId);
+  const selectedIndex =
+    analysis?.routes.findIndex((route) => route.id === routeId) ?? -1;
+  const selectedRoute = analysis?.routes[selectedIndex];
   const checkpoint =
     checkpointIndex === null
       ? undefined
       : selectedRoute?.checkpoints[checkpointIndex];
 
-  return (
-    <>
-      <header className="app-header">
-        <div className="brand">
-          <span className="brand-mark">
-            <Route size={22} strokeWidth={2.2} aria-hidden="true" />
-          </span>
-          <span className="brand-name">Routecast</span>
-          <span className="workspace-label">Trip workspace</span>
-        </div>
-        <div className="service-status" role="status">
-          <span className={health === "Service online" ? "online" : ""} />
-          {health}
-        </div>
-      </header>
+  const planner = (
+    <TripPlanner
+      origin={origin}
+      destination={destination}
+      date={date}
+      time={time}
+      weight={weight}
+      spacing={spacing}
+      zone={zone}
+      resolving={resolving}
+      pending={pending}
+      slow={slow}
+      error={error}
+      fields={fields}
+      choices={choices}
+      hasResults={Boolean(snapshot)}
+      stale={stale}
+      onOrigin={changeOrigin}
+      onDestination={changeDestination}
+      onSwap={() => {
+        const [nextOrigin, nextDestination] = [destination, origin];
+        changeOrigin(nextOrigin);
+        setDestination(nextDestination);
+      }}
+      onDate={(value) => {
+        changed();
+        hasEditedTime.current = true;
+        setDate(value);
+      }}
+      onTime={(value) => {
+        changed();
+        hasEditedTime.current = true;
+        setTime(value);
+      }}
+      onWeight={(value) => {
+        changed();
+        setWeight(value);
+      }}
+      onSpacing={(value) => {
+        changed();
+        setSpacing(value);
+      }}
+      onSubmit={submit}
+      onCancel={cancel}
+      onBack={() => {
+        setView("results");
+        setSnap("half");
+      }}
+    />
+  );
 
-      <main className="workspace" aria-label="Trip workspace">
-        <aside className="planner-panel panel" aria-label="Trip planner">
-          <header className="panel-heading">
-            <Truck size={19} aria-hidden="true" />
-            <h1>Plan a trip</h1>
-          </header>
-          <form
-            className="planner-form"
-            onSubmit={submit}
-            noValidate
-            aria-busy={pending}
-          >
-            <div className="route-fields">
-              <LocationField
-                label="Origin"
-                placeholder="Address or city"
-                icon={<CircleDot size={16} aria-hidden="true" />}
-                value={origin.text}
-                selected={Boolean(origin.selection)}
-                choices={choices.origin}
-                error={fields.origin}
-                onChange={(text) => changeOrigin({ text })}
-                onSelect={(selection) =>
-                  changeOrigin({ text: selection.label, selection })
-                }
-              />
-              <LocationField
-                label="Destination"
-                placeholder="Address or city"
-                icon={<MapPin size={16} aria-hidden="true" />}
-                value={destination.text}
-                selected={Boolean(destination.selection)}
-                choices={choices.destination}
-                error={fields.destination}
-                onChange={(text) => changeDestination({ text })}
-                onSelect={(selection) =>
-                  changeDestination({ text: selection.label, selection })
-                }
-              />
-            </div>
-            <div className="planner-section departure-section">
-              <div className="section-label">
-                <Clock3 size={15} aria-hidden="true" />
-                <h2>Departure</h2>
-              </div>
-              <div className="departure-fields">
-                <div className="field">
-                  <label htmlFor="departure-date">Date</label>
-                  <input
-                    type="date"
-                    id="departure-date"
-                    value={date}
-                    aria-invalid={Boolean(fields.departureAt)}
-                    onChange={(event) => {
-                      changed();
-                      hasEditedTime.current = true;
-                      setDate(event.target.value);
-                    }}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="departure-time">Time</label>
-                  <input
-                    type="time"
-                    id="departure-time"
-                    value={time}
-                    aria-invalid={Boolean(fields.departureAt)}
-                    onChange={(event) => {
-                      changed();
-                      hasEditedTime.current = true;
-                      setTime(event.target.value);
-                    }}
-                  />
-                </div>
-              </div>
-              <p className="zone-note" role="status" title={zone}>
-                {resolving
-                  ? "Finding origin time zone…"
-                  : zone
-                    ? `Origin time zone · ${zoneLabel(zone)}`
-                    : "Departure uses the origin’s time zone"}
-              </p>
-              {fields.departureAt && (
-                <p className="field-error" role="alert">
-                  {fields.departureAt}
-                </p>
-              )}
-            </div>
-            <div className="planner-section">
-              <div className="section-label">
-                <Gauge size={15} aria-hidden="true" />
-                <h2>Trip settings</h2>
-              </div>
-              <div className="field">
-                <label htmlFor="cargo">Cargo weight</label>
-                <div className="input-shell cargo-shell">
-                  <input
-                    id="cargo"
-                    inputMode="decimal"
-                    value={weight}
-                    maxLength={10}
-                    aria-invalid={Boolean(fields.loadLb)}
-                    onChange={(event) => {
-                      changed();
-                      setWeight(event.target.value);
-                    }}
-                  />
-                  <span>lb</span>
-                </div>
-                {fields.loadLb && (
-                  <p className="field-error">{fields.loadLb}</p>
-                )}
-              </div>
-              <fieldset className="spacing">
-                <legend>Checkpoints every</legend>
-                <div className="option-group">
-                  {(["10", "25", "50"] as const).map((option) => (
-                    <label key={option}>
-                      <input
-                        type="radio"
-                        name="spacing"
-                        value={option}
-                        checked={spacing === option}
-                        onChange={() => {
-                          changed();
-                          setSpacing(option);
-                        }}
-                      />
-                      <span>{option} mi</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-            </div>
-            {error && (
-              <div className="form-error" role="alert">
-                {error}
-              </div>
-            )}
-            <div className="planner-actions">
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={pending || resolving}
-              >
-                <Search size={16} aria-hidden="true" />
-                {pending
-                  ? "Analyzing routes…"
-                  : error
-                    ? "Retry analysis"
-                    : "Analyze routes"}
-              </button>
-              {pending && (
-                <button className="text-button" type="button" onClick={cancel}>
-                  Cancel
-                </button>
-              )}
-              {stale && (
-                <p className="field-note" role="status">
-                  Trip details changed. Analyze to refresh the displayed routes.
-                </p>
-              )}
-            </div>
-          </form>
-          <div className="legend-panel">
-            <h2>Weather risk</h2>
-            <RiskLegend />
-          </div>
-        </aside>
-        <Suspense
-          fallback={
-            <section className="map-panel" aria-label="Interactive route map">
-              <p className="map-caption" role="status">
-                Loading map…
-              </p>
-            </section>
-          }
-        >
-          <RouteMap
-            analysis={analysis}
-            routeId={routeId}
-            checkpoint={checkpointIndex}
-            timeZone={snapshot?.zone}
-            forecastExpired={corridorExpired}
-            recommendedRouteId={
-              forecastExpired ? null : analysis?.recommendation.routeId
-            }
-            pending={pending}
-            onSelect={selectRoute}
-          >
-            {checkpoint && checkpointIndex !== null && (
-              <CheckpointDetail
-                point={checkpoint}
-                index={checkpointIndex}
-                onClose={() => setCheckpointIndex(null)}
-              />
-            )}
-          </RouteMap>
-        </Suspense>
-        <TripResults
+  const results = snapshot && (
+    <TripResults
+      analysis={snapshot.analysis}
+      trip={snapshot.trip}
+      forecastExpired={forecastExpired}
+      stale={stale}
+      pending={pending}
+      routeId={routeId}
+      checkpoint={checkpointIndex}
+      onSelect={selectRoute}
+      onEdit={() => {
+        setView("plan");
+        setSnap("full");
+      }}
+      onRefresh={() => void submit()}
+    />
+  );
+
+  const serviceNotice = online === false && (
+    <p className="service-notice" role="status">
+      <CloudOff size={15} aria-hidden="true" />
+      Service unavailable. Trip checks may not work right now.
+    </p>
+  );
+
+  let panel: ReactNode;
+  if (compact) {
+    panel = (
+      <Sheet
+        snap={snap}
+        onSnap={setSnap}
+        label={showResults ? "Trip results" : "Trip planner"}
+      >
+        {!showResults && <Brand />}
+        {serviceNotice}
+        {showResults ? results : planner}
+      </Sheet>
+    );
+  } else {
+    panel = (
+      <section
+        className="panel"
+        data-map-edge="left"
+        aria-label={showResults ? "Trip results" : "Trip planner"}
+      >
+        <header className="panel-header">
+          <Brand />
+        </header>
+        {serviceNotice}
+        <div className="panel-body">{showResults ? results : planner}</div>
+      </section>
+    );
+  }
+
+  return (
+    <main
+      className={`app${compact ? " is-compact" : ""}${showResults ? " has-results" : ""}`}
+      data-view={view}
+    >
+      <Suspense
+        fallback={
+          <section className="map-stage" aria-label="Interactive route map">
+            <p className="map-status" role="status">
+              Loading map…
+            </p>
+          </section>
+        }
+      >
+        <RouteMap
           analysis={analysis}
-          forecastExpired={forecastExpired}
           routeId={routeId}
-          selectedCheckpoint={checkpointIndex}
+          checkpoint={checkpointIndex}
+          timeZone={snapshot?.trip.zone}
+          forecastExpired={corridorExpired}
+          recommendedRouteId={
+            forecastExpired ? null : analysis?.recommendation.routeId
+          }
+          pending={pending}
+          compact={compact}
+          layoutKey={`${compact}-${view}-${compact ? snap : ""}`}
           onSelect={selectRoute}
-        />
-      </main>
-    </>
+        >
+          {checkpoint && checkpointIndex !== null && selectedRoute && (
+            <CheckpointCard
+              point={checkpoint}
+              index={checkpointIndex}
+              total={selectedRoute.checkpoints.length}
+              routeLabel={routeName(selectedIndex)}
+              onClose={() => {
+                setCheckpointIndex(null);
+                if (compact) setSnap("half");
+              }}
+              onStep={(next) => setCheckpointIndex(next)}
+            />
+          )}
+        </RouteMap>
+      </Suspense>
+      {panel}
+    </main>
   );
 }

@@ -64,9 +64,10 @@ export function useForecastOverlay(
         id: overlayId,
         type: "raster",
         source: overlayId,
-        paint: { "raster-fade-duration": 0, "raster-opacity": 0.73 },
+        paint: { "raster-fade-duration": 0, "raster-opacity": 0.62 },
       },
-      "recommended-outline",
+      // Below every route line so routes stay readable over the weather.
+      "routes-alt-casing",
     );
     return () => {
       raster.current = null;

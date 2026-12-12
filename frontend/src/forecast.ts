@@ -5,21 +5,21 @@ export const forecastStyles = {
     label: "Wind",
     unit: "mph",
     maximum: 55,
-    ticks: [0, 25, 45, 55],
+    ticks: [25, 35, 45, 55],
     colors: ["#edf5ff", "#abcafa", "#6282d7", "#4a3db3", "#35236e"],
   },
   rain: {
     label: "Rain",
     unit: "in/h",
     maximum: 1,
-    ticks: [0, 0.25, 0.5, 1],
+    ticks: [0.1, 0.25, 0.5, 1],
     colors: ["#e3f8fa", "#8ddedf", "#32acc3", "#15788f", "#164568"],
   },
   snow: {
     label: "Snow",
     unit: "in/h",
     maximum: 3,
-    ticks: [0, 1, 2, 3],
+    ticks: [0.5, 1, 2, 3],
     colors: ["#f2ebff", "#caaff6", "#9e7ddd", "#714fbb", "#462781"],
   },
 } satisfies Record<
@@ -110,7 +110,9 @@ function writeColor(
     pixels[index + channel] =
       a[channel] + (b[channel] - a[channel]) * (position - lower);
   }
-  pixels[index + 3] = 45 + scale * 165;
+  // Calm areas stay faint so the basemap shows through; strong weather is
+  // close to opaque. Colour still follows the linear legend scale.
+  pixels[index + 3] = 24 + Math.sqrt(scale) * 186;
 }
 
 export function renderForecastPixels(

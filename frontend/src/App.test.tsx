@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -50,7 +51,7 @@ async function fillLocations() {
   fireEvent.focus(from);
   fireEvent.change(from, { target: { value: "Balti" } });
   fireEvent.click(await screen.findByRole("option", { name: origin.label }));
-  await screen.findByText(/Origin time zone · New York/);
+  await screen.findByText(/Local time in New York/);
   const to = screen.getByRole("combobox", { name: "Destination" });
   fireEvent.focus(to);
   fireEvent.change(to, { target: { value: "Pitt" } });
@@ -59,45 +60,90 @@ async function fillLocations() {
   );
 }
 
-it("validates missing inputs and checks service status", async () => {
-  vi.stubGlobal("fetch", mockRequests());
+const compare = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Compare routes" }));
+
+it("validates missing inputs and only reports the service when it is down", async () => {
+  const fetch = mockRequests();
+  vi.stubGlobal("fetch", fetch);
   render(<App />);
-  await screen.findByText("Service online");
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => url.includes("/health/"))).toBe(
+      true,
+    ),
+  );
+  compare();
   await screen.findByText("Enter an origin address or city.");
   expect(screen.getByText("Enter a destination address or city.")).toBeTruthy();
+  expect(screen.queryByText(/Service unavailable/)).toBeNull();
 });
 
-it("submits resolved locations and interval, then opens a checkpoint with missing weather", async () => {
+it("submits resolved locations and interval, then explains the recommendation and inspects a checkpoint with missing weather", async () => {
   const fetch = mockRequests();
   vi.stubGlobal("fetch", fetch);
   render(<App />);
   await fillLocations();
   fireEvent.click(screen.getByRole("radio", { name: "10 mi" }));
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByText("Route 1 has 52.8 fewer Severe miles than Route 2.");
+  const hero = screen.getByRole("status", { name: "Recommendation" });
+  expect(within(hero).getByRole("heading", { name: "Route 1" })).toBeTruthy();
+  expect(
+    within(hero).getByText("Lower weather risk and the fastest option."),
+  ).toBeTruthy();
   const options = fetch.mock.calls.find(([url]) =>
     url.includes("/analyze/"),
   )?.[1];
-  expect((options?.body as URLSearchParams).get("originId")).toBe(origin.id);
-  expect((options?.body as URLSearchParams).get("destinationId")).toBe(
-    destination.id,
+  const body = options?.body as URLSearchParams;
+  expect(body.get("originId")).toBe(origin.id);
+  expect(body.get("destinationId")).toBe(destination.id);
+  expect(body.get("spacingMiles")).toBe("10");
+  expect(screen.getByText(/weather every 10 mi/)).toBeTruthy();
+
+  const route3 = screen.getByRole("button", { name: /^Route 3/ });
+  expect(route3.textContent).toContain("+37 min");
+  expect(route3.textContent).toContain("Not recommended");
+  fireEvent.click(route3);
+  expect(route3.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("Truck restriction on this route")).toBeTruthy();
+  fireEvent.click(screen.getByText("All checkpoints"));
+  fireEvent.click(screen.getByRole("button", { name: /^Checkpoint 2(?!\d)/ }));
+  const card = screen.getByRole("region", { name: "Checkpoint details" });
+  expect(within(card).getByRole("heading", { name: "Checkpoint 2" })).toBe(
+    document.activeElement,
   );
-  expect((options?.body as URLSearchParams).get("spacingMiles")).toBe("10");
-  fireEvent.click(screen.getByRole("button", { name: /Route 3/ }));
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Inspect checkpoint" }),
-    { target: { value: "2" } },
-  );
-  expect(screen.getByRole("heading", { name: "Checkpoint 3" })).toBeTruthy();
-  expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(1);
-  expect(
-    screen.getByText("Critical truck restriction", { exact: false }),
-  ).toBeTruthy();
+  expect(within(card).getAllByText("Unavailable")).toHaveLength(2);
+  expect(within(card).getByText("Approximate arrival")).toBeTruthy();
   fireEvent.click(
-    screen.getByRole("button", { name: "Close checkpoint details" }),
+    within(card).getByRole("button", { name: "Next checkpoint" }),
   );
-  expect(screen.queryByRole("heading", { name: "Checkpoint 3" })).toBeNull();
+  expect(
+    within(card).getByRole("heading", { name: "Checkpoint 3" }),
+  ).toBeTruthy();
+  fireEvent.keyDown(card, { key: "Escape" });
+  expect(
+    screen.queryByRole("region", { name: "Checkpoint details" }),
+  ).toBeNull();
+});
+
+it("opens the checkpoint behind a weather stretch", async () => {
+  vi.stubGlobal("fetch", mockRequests());
+  render(<App />);
+  await fillLocations();
+  compare();
+  await screen.findByText("Weather to watch");
+  fireEvent.click(screen.getByRole("button", { name: /^High ?Miles 148–198/ }));
+  const card = screen.getByRole("region", { name: "Checkpoint details" });
+  expect(
+    within(card).getByRole("heading", { name: "Checkpoint 3" }),
+  ).toBeTruthy();
+  expect(within(card).getByText(/Mile 148/)).toBeTruthy();
+  fireEvent.click(
+    within(card).getByRole("button", { name: "Close checkpoint details" }),
+  );
+  expect(
+    screen.queryByRole("region", { name: "Checkpoint details" }),
+  ).toBeNull();
 });
 
 it("preserves backend suggestions on ambiguity and retries an error", async () => {
@@ -120,16 +166,19 @@ it("preserves backend suggestions on ambiguity and retries an error", async () =
   vi.stubGlobal("fetch", mockRequests(simulate));
   render(<App />);
   await fillLocations();
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByRole("alert");
+  expect(screen.getByText("Choose a destination.")).toBeTruthy();
   fireEvent.click(
     await screen.findByRole("option", { name: destination.label }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByText("No eligible recommendation");
+  expect(screen.getByText("No route qualifies right now")).toBeTruthy();
   expect(
     screen.getByText("Only 2 of 3 route options are available."),
   ).toBeTruthy();
+  expect(screen.queryByText("Recommended", { exact: true })).toBeNull();
   expect(simulate).toHaveBeenCalledTimes(2);
 });
 
@@ -147,10 +196,13 @@ it("cancels outdated trip requests on edits and does not submit duplicates", asy
   vi.stubGlobal("fetch", fetch);
   render(<App />);
   await fillLocations();
-  const submit = screen.getByRole("button", { name: "Analyze routes" });
+  const submit = screen.getByRole("button", { name: "Compare routes" });
   fireEvent.click(submit);
-  await screen.findByRole("button", { name: "Analyzing routes…" });
+  await screen.findByRole("button", { name: "Comparing routes…" });
   expect((submit as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    screen.getByText(/Finding up to three truck routes/, { selector: "p" }),
+  ).toBeTruthy();
   fireEvent.click(submit);
   expect(futures).toHaveLength(1);
   fireEvent.change(screen.getByLabelText("Cargo weight"), {
@@ -161,6 +213,11 @@ it("cancels outdated trip requests on edits and does not submit duplicates", asy
   await waitFor(() =>
     expect(screen.queryByText("Recommended route")).toBeNull(),
   );
+  fireEvent.click(screen.getByRole("button", { name: "Compare routes" }));
+  await screen.findByRole("button", { name: "Cancel" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(futures[1]?.signal.aborted).toBe(true);
+  expect(screen.getByRole("button", { name: "Compare routes" })).toBeTruthy();
 });
 
 it("resolves a typed origin before proposing a reviewable departure", async () => {
@@ -173,8 +230,8 @@ it("resolves a typed origin before proposing a reviewable departure", async () =
   fireEvent.change(screen.getByRole("combobox", { name: "Destination" }), {
     target: { value: "Pittsburgh" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
-  await screen.findByText(/Review the departure time/);
+  compare();
+  await screen.findByText(/Check the departure time in its local time zone/);
   expect(
     fetch.mock.calls.some(([url]) => url.includes("/location/?q=Baltimore")),
   ).toBe(true);
@@ -182,11 +239,34 @@ it("resolves a typed origin before proposing a reviewable departure", async () =
     false,
   );
   fireEvent.change(screen.getByLabelText("Time"), { target: { value: "" } });
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByText("Enter a departure date and time.");
 });
 
-it("keeps service and analysis failures visible and supports an explicit retry", async () => {
+it("swaps origin and destination and re-resolves the new origin", async () => {
+  const fetch = mockRequests();
+  vi.stubGlobal("fetch", fetch);
+  render(<App />);
+  await fillLocations();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Swap origin and destination" }),
+  );
+  expect(
+    (screen.getByRole("combobox", { name: "Origin" }) as HTMLInputElement)
+      .value,
+  ).toBe(destination.label);
+  expect(
+    (screen.getByRole("combobox", { name: "Destination" }) as HTMLInputElement)
+      .value,
+  ).toBe(origin.label);
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.filter(([url]) => url.includes("/location/")),
+    ).toHaveLength(2),
+  );
+});
+
+it("keeps service and analysis failures visible, retries, and flags stale results after edits", async () => {
   let trips = 0;
   const mock = mockRequests(async () => {
     trips++;
@@ -199,16 +279,24 @@ it("keeps service and analysis failures visible and supports an explicit retry",
       : mock(url, options),
   );
   render(<App />);
-  await screen.findByText("Service unavailable");
+  await screen.findByText(/Service unavailable/);
   await fillLocations();
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
-  await screen.findByText("The trip service could not be reached. Try again.");
-  fireEvent.click(screen.getByRole("button", { name: "Retry analysis" }));
+  compare();
+  await screen.findByText(
+    "Routecast couldn’t be reached. Check your connection and try again.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByText("Recommended route", { exact: true });
+  fireEvent.click(screen.getByRole("button", { name: "Edit trip" }));
   fireEvent.change(screen.getByLabelText("Cargo weight"), {
     target: { value: "41000" },
   });
-  await screen.findByText(/Trip details changed/);
+  expect(screen.getByRole("button", { name: "Update routes" })).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Back to previous results" }),
+  );
+  await screen.findByText("Trip details changed");
+  expect(screen.getByText(/35,000 lb/)).toBeTruthy();
 });
 
 it("handles a failed origin lookup without interpreting the time in the browser zone", async () => {
@@ -238,8 +326,9 @@ it("keeps the displayed trip's time zone after the origin is edited", async () =
   vi.stubGlobal("fetch", mockRequests());
   render(<App />);
   await fillLocations();
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByText("Recommended route", { exact: true });
+  fireEvent.click(screen.getByRole("button", { name: "Edit trip" }));
   fireEvent.change(screen.getByRole("combobox", { name: "Origin" }), {
     target: { value: "Denver" },
   });
@@ -261,11 +350,11 @@ it("marks expired advice unavailable on arrival and allows a new analysis", asyn
   vi.stubGlobal("fetch", mockRequests(analyze));
   render(<App />);
   await fillLocations();
-  const button = screen.getByRole("button", { name: "Analyze routes" });
-  fireEvent.click(button);
+  compare();
   await screen.findByText("Trip forecast expired");
   expect(screen.queryByText("Recommended route", { exact: true })).toBeNull();
-  fireEvent.click(button);
+  expect(screen.queryByText("Recommended", { exact: true })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   await screen.findByText("Recommended route", { exact: true });
 });
 
@@ -281,7 +370,7 @@ it("withdraws a recommendation when the displayed forecast expires", async () =>
   );
   render(<App />);
   await fillLocations();
-  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  compare();
   await screen.findByText("Recommended route", { exact: true });
   await screen.findByText("Trip forecast expired", {}, { timeout: 2500 });
 });
@@ -292,6 +381,6 @@ it("keeps the planner available when the service health request fails", async ()
     vi.fn().mockRejectedValue(new Error("network failure")),
   );
   render(<App />);
-  await screen.findByText("Service unavailable");
+  await screen.findByText(/Service unavailable/);
   expect(screen.getByRole("combobox", { name: "Origin" })).toBeTruthy();
 });

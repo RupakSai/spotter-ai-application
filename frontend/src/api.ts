@@ -47,6 +47,7 @@ export interface Checkpoint {
   };
   risk: Risk;
   riskExplanation: string;
+  riskFactors?: { condition: string; risk: Risk }[];
 }
 
 export interface TruckRoute {
@@ -98,7 +99,9 @@ function validSuggestion(value: unknown): value is Suggestion {
 }
 
 function invalidResponse() {
-  return new ApiError("The trip service returned an invalid response.");
+  return new ApiError(
+    "Routecast received an unexpected response. Please try again.",
+  );
 }
 
 async function request<T>(
@@ -115,7 +118,9 @@ async function request<T>(
     });
   } catch (error) {
     if (signal.aborted) throw error;
-    throw new ApiError("The trip service could not be reached. Try again.");
+    throw new ApiError(
+      "Routecast couldn’t be reached. Check your connection and try again.",
+    );
   }
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -123,7 +128,7 @@ async function request<T>(
     throw new ApiError(
       typeof error?.message === "string"
         ? error.message
-        : "The trip service could not complete the request.",
+        : "Routecast couldn’t finish this request. Please try again.",
       error?.code,
       error?.fields,
       Array.isArray(error?.suggestions)
@@ -204,7 +209,9 @@ export async function analyzeTrip(
         route.riskSummary?.milesByRisk,
     )
   ) {
-    throw new ApiError("The route comparison returned an invalid response.");
+    throw new ApiError(
+      "The route comparison came back incomplete. Please try again.",
+    );
   }
   return result;
 }

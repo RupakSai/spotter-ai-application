@@ -11,20 +11,39 @@ export const risks = [
   "unknown",
 ] as const;
 
-export const riskStyles: Record<Risk, { label: string; color: string }> = {
-  low: { label: "Low", color: "#167453" },
-  moderate: { label: "Moderate", color: "#ae780a" },
-  high: { label: "High", color: "#c25416" },
-  severe: { label: "Severe", color: "#c0323a" },
-  no_travel: { label: "No Travel", color: "#781d3b" },
-  unknown: { label: "Unknown", color: "#758399" },
+export const riskStyles: Record<
+  Risk,
+  { label: string; color: string; meaning: string }
+> = {
+  low: {
+    label: "Low",
+    color: "#1b7a55",
+    meaning: "Below every weather threshold",
+  },
+  moderate: {
+    label: "Moderate",
+    color: "#c99206",
+    meaning: "Use extra care",
+  },
+  high: { label: "High", color: "#d0631b", meaning: "Hazardous conditions" },
+  severe: { label: "Severe", color: "#c62f3b", meaning: "Avoid if possible" },
+  no_travel: {
+    label: "No Travel",
+    color: "#6d1838",
+    meaning: "Do not drive through",
+  },
+  unknown: {
+    label: "Unknown",
+    color: "#8b93a1",
+    meaning: "No usable forecast",
+  },
 };
 
 export const eligibilityLabels: Record<string, string> = {
-  no_travel: "No Travel conditions",
-  critical_routing_notice: "Critical truck restriction",
-  insufficient_weather_coverage: "Incomplete forecast coverage",
-  unreliable_eta: "Unreliable checkpoint timing",
+  no_travel: "No Travel weather",
+  critical_routing_notice: "Truck restriction",
+  insufficient_weather_coverage: "Forecast missing on part of the route",
+  unreliable_eta: "Arrival times too uncertain",
 };
 
 export function timeZoneAt([longitude, latitude]: Point) {
@@ -92,7 +111,7 @@ export const measurement = (value: number | null, digits = 1) =>
 export function duration(seconds: number) {
   const minutes = Math.round(seconds / 60);
   const hours = Math.floor(minutes / 60);
-  return hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
+  return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
 export function localTime(value: string, zone: string) {
@@ -106,6 +125,40 @@ export function localTime(value: string, zone: string) {
   }).format(new Date(value));
 }
 
+export function clockTime(value: string, zone: string, withZone = false) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    hour: "numeric",
+    minute: "2-digit",
+    ...(withZone ? { timeZoneName: "short" } : {}),
+  }).format(new Date(value));
+}
+
+export function dayAndTime(value: string, zone: string) {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: zone,
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZoneName: "short",
+  }).format(new Date(value));
+}
+
 export function zoneLabel(zone: string) {
   return zone.split("/").at(-1)?.replaceAll("_", " ") ?? zone;
+}
+
+export function zoneAbbreviation(zone: string, at = new Date()) {
+  return (
+    new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "short" })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value ?? zone
+  );
+}
+
+export function roundedMiles(metres: number) {
+  const value = miles(metres);
+  return value > 0 && value < 1 ? "<1" : number(value, 0);
 }

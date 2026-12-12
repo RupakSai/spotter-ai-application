@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { routeFeatures, segmentLines } from "./mapData";
+import { calloutAnchors, routeFeatures, segmentLines } from "./mapData";
 import { fixtureAnalysis } from "./test/fixtures";
 
 it("slices shared road geometry at checkpoint anchors and retains route ownership", () => {
@@ -63,4 +63,25 @@ it("clips interior edge anchors and preserves MultiLineString seams", () => {
       [4.5, 2.5],
     ],
   ]);
+});
+
+it("places one callout per route away from overlapping alternatives", () => {
+  const routes = fixtureAnalysis().routes;
+  const anchors = calloutAnchors(routes);
+  expect(anchors.map((anchor) => anchor.route)).toEqual([
+    "route-1",
+    "route-2",
+    "route-3",
+  ]);
+  for (const [index, anchor] of anchors.entries()) {
+    const coordinates = routes[index]!.geometry.coordinates as number[][];
+    expect(coordinates).toContainEqual(anchor.coordinates);
+    // Shared start and end points never carry a callout.
+    expect(anchor.coordinates).not.toEqual(coordinates[0]);
+    expect(anchor.coordinates).not.toEqual(coordinates.at(-1));
+  }
+  expect(
+    new Set(anchors.map((anchor) => anchor.coordinates.join())),
+  ).toHaveProperty("size", 3);
+  expect(calloutAnchors(routes.slice(0, 1))).toHaveLength(1);
 });

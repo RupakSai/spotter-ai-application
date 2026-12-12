@@ -121,3 +121,20 @@ it("renders markup in provider labels as literal text", async () => {
   fireEvent.click(option);
   expect((input as HTMLInputElement).value).toBe(label);
 });
+
+it("clears the field from the trailing button and keeps focus in the input", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ suggestions: [origin] })),
+  );
+  render(<Field />);
+  const input = screen.getByRole("combobox");
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "Balt" } });
+  const option = await screen.findByRole("option", { name: origin.label });
+  expect(option.textContent).toBe("BaltimoreMD, USA");
+  fireEvent.click(option);
+  fireEvent.click(screen.getByRole("button", { name: "Clear origin" }));
+  expect((input as HTMLInputElement).value).toBe("");
+  expect(document.activeElement).toBe(input);
+});

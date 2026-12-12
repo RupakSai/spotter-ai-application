@@ -88,3 +88,58 @@ export function routeFeatures(routes: TruckRoute[]) {
   }
   return { lines, points };
 }
+
+function routeVertices(route: TruckRoute): Position[] {
+  return route.geometry.type === "LineString"
+    ? route.geometry.coordinates
+    : route.geometry.coordinates.flat();
+}
+
+function sample(points: Position[], count: number) {
+  if (points.length <= count) return points;
+  const step = (points.length - 1) / (count - 1);
+  return Array.from(
+    { length: count },
+    (_, index) => points[Math.round(index * step)]!,
+  );
+}
+
+function separation(a: Position, b: Position) {
+  const latitude = ((a[1]! + b[1]!) / 2) * (Math.PI / 180);
+  const x = (a[0]! - b[0]!) * Math.cos(latitude);
+  const y = a[1]! - b[1]!;
+  return x * x + y * y;
+}
+
+/**
+ * Picks one point per route for its map callout: inside the middle half of
+ * the route and as far as possible from other routes and earlier callouts,
+ * so overlapping alternatives keep a readable, distinct label.
+ */
+export function calloutAnchors(routes: TruckRoute[]) {
+  const shapes = routes.map((route) => sample(routeVertices(route), 160));
+  const chosen: Position[] = [];
+  return routes.map((route, index) => {
+    const own = shapes[index]!;
+    const others = shapes.filter((_, other) => other !== index).flat();
+    const start = Math.floor(own.length * 0.25);
+    const end = Math.max(start + 1, Math.ceil(own.length * 0.75));
+    let best = own[Math.floor(own.length / 2)] ?? [0, 0];
+    let bestScore = -1;
+    for (const point of own.slice(start, end)) {
+      const nearestRoute = others.length
+        ? Math.min(...others.map((other) => separation(point, other)))
+        : 1;
+      const nearestLabel = chosen.length
+        ? Math.min(...chosen.map((label) => separation(point, label)))
+        : 1;
+      const score = Math.min(nearestRoute, nearestLabel * 0.6);
+      if (score > bestScore) {
+        bestScore = score;
+        best = point;
+      }
+    }
+    chosen.push(best);
+    return { route: route.id, coordinates: best as [number, number] };
+  });
+}

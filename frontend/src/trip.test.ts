@@ -1,14 +1,18 @@
 import { Temporal } from "@js-temporal/polyfill";
 import { describe, expect, it } from "vitest";
 import {
+  clockTime,
+  dayAndTime,
   departureDefault,
   departureInstant,
   duration,
   localTime,
   measurement,
   miles,
+  roundedMiles,
   timeZoneAt,
   validateTrip,
+  zoneAbbreviation,
   zoneLabel,
 } from "./trip";
 
@@ -57,8 +61,19 @@ it("validates supported trip input and preserves missing measurement semantics",
   expect(validateTrip("Baltimore", "Pittsburgh", "40000.001")).toEqual({});
   expect(measurement(null)).toBe("Unavailable");
   expect(measurement(0)).toBe("0");
-  expect(duration(3930)).toBe("1h 6m");
-  expect(duration(1800)).toBe("30m");
+  expect(duration(3930)).toBe("1 h 6 min");
+  expect(duration(1800)).toBe("30 min");
+  expect(roundedMiles(800)).toBe("<1");
+  expect(roundedMiles(160934.4)).toBe("100");
+  expect(
+    zoneAbbreviation("America/New_York", new Date("2026-06-20T12:00:00Z")),
+  ).toBe("EDT");
+  expect(clockTime("2026-06-20T12:00:00Z", "America/Chicago", true)).toBe(
+    "7:00 AM CDT",
+  );
+  expect(dayAndTime("2026-12-12T14:00:00Z", "America/New_York")).toBe(
+    "Sat, Dec 12, 9:00 AM EST",
+  );
   expect(miles(1609.344)).toBe(1);
   expect(localTime("2026-06-20T12:00:00Z", "America/New_York")).toMatch(
     /8:00 AM EDT/,
