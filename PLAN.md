@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phases 1 and 2 are complete. Live HERE access remains gated on account confirmation.
+Each phase requires explicit authorization. Phases 1–3 are complete. Live HERE access remains gated on account confirmation.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -17,6 +17,10 @@ Each phase requires explicit authorization. Phases 1 and 2 are complete. Live HE
 
 Function-based endpoints resolve US locations and generate distinct truck routes with normalized geometry, provider-timed checkpoints and critical restriction metadata. The implementation is verified offline with synthetic HERE responses. Production calls are gated by the provider access flag, configured quotas and a shared TLS quota store. Provider terms and account-specific limits remain listed in [API validation](docs/api-validation.md).
 
-## Phase 3 scope
+## Phase 3 result
 
-Use the normalized route and checkpoint schema to fetch and match weather to each ETA. Implement unit conversion, threshold boundaries and load overrides, interval mileage, weighted risk, the eligibility gate and exact ranking order. Cover null and expired forecasts, out-of-horizon and all-unsafe trips, and each ranking tie-break. Keep provider use within the documented authorization and quota limits.
+The route analysis endpoint matches Open-Meteo forecasts to checkpoint ETAs, classifies and summarizes weather risk, and ranks eligible alternatives. Tests cover thresholds, expired forecasts, uncertain ETA windows, coverage, ranking and the complete mocked pipeline. The normalized hourly series is ready to reuse for the Phase 5 corridor.
+
+## Phase 4 scope
+
+Build the trip controls, map and summaries using the existing route contract. Show eligibility, unknown weather, forecast freshness, and estimated ETA quality. Use the checkpoint geometry references to draw risk-coloured segments. Keep the corridor slider for Phase 5.

@@ -26,7 +26,9 @@ def offline(settings):
     settings.HERE_LIVE_ENABLED = True
     settings.HERE_API_KEY = FAKE_AUTH
     settings.HERE_QUOTAS = {1: "100", 60: "100", 86400: "100"}
+    settings.OPEN_METEO_LIVE_ENABLED = False
     caches["here_limits"].clear()
+    caches["weather_forecasts"].clear()
     with respx.mock(assert_all_mocked=True) as router:
         yield router
     caches["here_limits"].clear()
@@ -153,10 +155,11 @@ def test_analyze_returns_exactly_the_real_routes(client, offline, attributes, co
     assert data["requestedRouteCount"] == 3
     assert len(data["routes"]) == count
     assert [route["id"] for route in data["routes"]] == [f"route-{i + 1}" for i in range(count)]
-    assert data["recommendation"] is data["expiresAt"] is data["corridor"] is None
-    assert all(route["riskSummary"] is None for route in data["routes"])
-    assert all(route["eligibility"]["eligible"] is None for route in data["routes"])
-    assert bool(data["warnings"]) == (count < 3)
+    assert data["expiresAt"] is data["corridor"] is None
+    assert data["recommendation"]["reason"] == "no_eligible_routes"
+    assert all(route["riskSummary"]["weatherCoveragePercent"] == 0 for route in data["routes"])
+    assert all(not route["eligibility"]["eligible"] for route in data["routes"])
+    assert any(item["code"] == "fewer_routes_available" for item in data["warnings"]) == (count < 3)
     assert geocode.call_count == 2
     query = upstream.calls.last.request.url.params
     assert query["transportMode"] == "truck"
@@ -373,6 +376,7 @@ def test_duplicate_geometry_and_malformed_alternatives_are_omitted(client, offli
         "fewer_routes_available",
         "invalid_routes_omitted",
         "duplicate_routes_omitted",
+        "weather_not_configured",
     ]
 
 

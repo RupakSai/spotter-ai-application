@@ -84,6 +84,11 @@ HERE_QUOTAS = {
 }
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
+    "weather_forecasts": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "spotter-weather",
+        "OPTIONS": {"MAX_ENTRIES": 512},
+    },
     "here_limits": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
         "LOCATION": "spotter-here-dev",
@@ -113,6 +118,16 @@ if HERE_RATE_LIMIT_REDIS_URL:
             "retry": Retry(NoBackoff(), 0),
         },
     }
+
+OPEN_METEO_BASE_URL = os.environ.get("OPEN_METEO_BASE_URL", "https://api.open-meteo.com/v1")
+OPEN_METEO_LIVE_ENABLED = os.environ.get("OPEN_METEO_LIVE_ENABLED", "1" if DEBUG else "0") == "1"
+OPEN_METEO_BATCH_SIZE = os.environ.get("OPEN_METEO_BATCH_SIZE", "20")
+OPEN_METEO_CONCURRENCY = os.environ.get("OPEN_METEO_CONCURRENCY", "2")
+OPEN_METEO_SITE_QUOTAS = {
+    60: os.environ.get("OPEN_METEO_SITES_PER_MINUTE", "300" if DEBUG else ""),
+    3600: os.environ.get("OPEN_METEO_SITES_PER_HOUR", "1200" if DEBUG else ""),
+    86_400: os.environ.get("OPEN_METEO_SITES_PER_DAY", "4000" if DEBUG else ""),
+}
 
 # Provider and development access logs can contain credentials or customer addresses.
 LOGGING = {

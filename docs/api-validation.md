@@ -62,3 +62,9 @@ Phase 2 rechecked official plan and pricing guidance. The public HERE materials 
 The hosted decision still needs confirmation that the intended audience and use qualify under Open-Meteo's endpoint terms, the MapTiler plan and Vercel Hobby terms, or a plan or fallback covering that use. Protect provider budgets at ingress as well as with shared application quotas. Vercel's Hobby WAF documents one fixed-window rate rule per project. It cannot meter downstream provider work by itself.
 
 [HERE pricing](https://www.here.com/get-started/pricing) · [Base Plan restrictions](https://www.here.com/get-started/pricing/base-plan-restrictions) · [Open-Meteo terms](https://open-meteo.com/en/terms) · [MapTiler Cloud pricing](https://www.maptiler.com/cloud/pricing/) · [Vercel WAF limits](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting)
+
+## Phase 3 weather verification
+
+One local Open-Meteo request for a public US coordinate confirmed the shape of the two requested UTC rows, zero UTC offset, identity encoding, and the hourly units km/h, mm, mm, and cm for wind, rain, showers, and snowfall. The automated suite uses mocked providers. No live HERE requests ran in Phase 3. The account-specific HERE and hosted licensing gates still apply.
+
+[Open-Meteo forecast period and units](https://open-meteo.com/en/docs) · [Open-Meteo quotas and call weights](https://open-meteo.com/en/pricing)
