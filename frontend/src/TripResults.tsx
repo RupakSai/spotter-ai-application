@@ -313,6 +313,14 @@ export function TripResults({
               onSelect={() => onSelect(route.id)}
             />
           ))}
+          <a
+            className="forecast-source"
+            href="https://open-meteo.com/en/licence"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Forecast data · Open-Meteo
+          </a>
         </div>
       )}
     </aside>

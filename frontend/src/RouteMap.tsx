@@ -15,8 +15,10 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { LocateFixed, MapPinned } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import type { Analysis } from "./api";
+import type { Analysis, ForecastCorridor, WeatherLayer } from "./api";
+import { ForecastTimeline } from "./ForecastTimeline";
 import { routeFeatures } from "./mapData";
+import { useForecastOverlay } from "./useForecastOverlay";
 
 declare const __MAPTILER_BROWSER_KEY__: string;
 setWorkerUrl(workerUrl);
@@ -33,6 +35,25 @@ const baseStyle: StyleSpecification = {
   ],
 };
 const empty = { type: "FeatureCollection", features: [] } as const;
+
+function fitTrip(map: Map, bounds: LngLatBounds, roomForTimeline: boolean) {
+  const { clientWidth, clientHeight } = map.getContainer();
+  if (bounds.isEmpty() || clientWidth < 100 || clientHeight < 140) return;
+  const margin = Math.min(
+    56,
+    Math.round(Math.min(clientWidth, clientHeight) * 0.12),
+  );
+  map.fitBounds(bounds, {
+    padding: {
+      top: margin,
+      left: margin,
+      right: margin,
+      bottom: roomForTimeline ? Math.min(190, clientHeight * 0.37) : margin,
+    },
+    maxZoom: 13,
+    duration: 0,
+  });
+}
 
 function setUpLayers(map: Map) {
   map.addSource("truck-routes", {
@@ -121,6 +142,7 @@ interface Props {
   analysis: Analysis | null;
   routeId: string | null;
   checkpoint: number | null;
+  timeZone?: string;
   pending: boolean;
   onSelect: (id: string, checkpoint?: number) => void;
   children?: ReactNode;
@@ -130,14 +152,24 @@ export function RouteMap({
   analysis,
   routeId,
   checkpoint,
+  timeZone,
   pending,
   onSelect,
   children,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<Map | null>(null);
+  const fit = useRef<{ bounds: LngLatBounds; timeline: boolean } | null>(null);
   const interaction = useRef({ routeId, onSelect });
   const [ready, setReady] = useState(false);
+  const [frame, setFrame] = useState<{
+    corridor: ForecastCorridor;
+    hour: number;
+  }>();
+  const [weatherLayer, setWeatherLayer] = useState<WeatherLayer>("wind");
+  const [overlayVisible, setOverlayVisible] = useState(true);
+  const corridor = analysis?.corridor ?? null;
+  const hour = frame && frame.corridor === corridor ? frame.hour : 0;
   const [notice, setNotice] = useState(
     __MAPTILER_BROWSER_KEY__ ? "" : "Basemap key unavailable",
   );
@@ -194,7 +226,11 @@ export function RouteMap({
       new AttributionControl({ compact: true }),
       "bottom-right",
     );
-    const resize = new ResizeObserver(() => instance.resize());
+    const resize = new ResizeObserver(() => {
+      instance.resize();
+      if (fit.current)
+        fitTrip(instance, fit.current.bounds, fit.current.timeline);
+    });
     resize.observe(element);
     let fallback = !__MAPTILER_BROWSER_KEY__;
     instance.on("error", () => {
@@ -247,9 +283,9 @@ export function RouteMap({
     instance
       .getSource<GeoJSONSource>("truck-checkpoints")
       ?.setData(features.points);
-    if (!bounds.isEmpty())
-      instance.fitBounds(bounds, { padding: 58, maxZoom: 13, duration: 0 });
-  }, [ready, features, bounds]);
+    fit.current = { bounds, timeline: Boolean(corridor) };
+    fitTrip(instance, bounds, Boolean(corridor));
+  }, [ready, features, bounds, corridor]);
 
   useEffect(() => {
     const instance = map.current;
@@ -274,9 +310,11 @@ export function RouteMap({
     ]);
   }, [ready, routeId, checkpoint, analysis]);
 
+  useForecastOverlay(map, ready, corridor, weatherLayer, hour, overlayVisible);
+
   return (
     <section
-      className="map-panel"
+      className={`map-panel${corridor ? " has-timeline" : ""}`}
       aria-label="Interactive route map"
       aria-busy={pending}
     >
@@ -294,12 +332,7 @@ export function RouteMap({
             aria-label="Fit all routes"
             title="Fit all routes"
             onClick={() => {
-              if (!bounds.isEmpty())
-                map.current?.fitBounds(bounds, {
-                  padding: 58,
-                  maxZoom: 13,
-                  duration: 0,
-                });
+              if (map.current) fitTrip(map.current, bounds, Boolean(corridor));
             }}
           >
             <LocateFixed size={16} aria-hidden="true" />
@@ -324,6 +357,18 @@ export function RouteMap({
         </a>
       )}
       {children}
+      {corridor && (
+        <ForecastTimeline
+          corridor={corridor}
+          hour={hour}
+          layer={weatherLayer}
+          visible={overlayVisible}
+          zone={timeZone ?? "UTC"}
+          onHour={(next) => setFrame({ corridor, hour: next })}
+          onLayer={setWeatherLayer}
+          onToggle={() => setOverlayVisible((value) => !value)}
+        />
+      )}
     </section>
   );
 }

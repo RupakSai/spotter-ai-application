@@ -105,3 +105,19 @@ it("offers typed input when suggestions fail or return nothing", async () => {
   fireEvent.change(input, { target: { value: "another" } });
   await screen.findByText(/Suggestions unavailable/);
 });
+
+it("renders markup in provider labels as literal text", async () => {
+  const label = "<em>Baltimore</em>, Maryland";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => Response.json({ suggestions: [{ ...origin, label }] })),
+  );
+  render(<Field />);
+  const input = screen.getByRole("combobox");
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "Balt" } });
+  const option = await screen.findByRole("option", { name: label });
+  expect(option.querySelector("em")).toBeNull();
+  fireEvent.click(option);
+  expect((input as HTMLInputElement).value).toBe(label);
+});

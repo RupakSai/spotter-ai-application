@@ -6,7 +6,7 @@ Assets include HERE credentials, MapTiler quota, provider budgets, address and t
 | --- | --- |
 | Server API key exposure | Set runtime-only secrets in the backend environment. Test built artifacts and public module delivery for forbidden variables. Vite disables automatic env prefixes and maps exactly one browser key. Restrict MapTiler origins and separate keys where possible. |
 | SQL injection | No database in Phase 1. Use parameterized ORM queries if a database is later justified. Never interpolate requests into SQL. |
-| XSS | Render provider labels as text, including MapLibre popups. Avoid untrusted HTML. Configure a tested CSP that permits only required tiles, assets and map workers. Test malicious-looking labels as escaped text. |
+| XSS | React renders provider labels as text. Checkpoint details use React elements. A test covers literal markup in location labels. The production build restricts scripts to same-origin assets and network connections to the same origin and MapTiler. MapLibre uses a same-origin worker, while the style policy permits inline presentation values. |
 | CSRF | Route analysis uses Django CSRF middleware. Suggestions issue the cookie. The POST request requires the token and Django's same-origin checks. Offline tests cover missing tokens, invalid origins, and successful same-origin requests. |
 | CORS misconfiguration | Prefer a same-origin proxy. Add no global CORS rule. If a separate browser origin becomes necessary, explicitly allow known origins and methods and verify preflight behavior. |
 | SSRF | Allowlist fixed HTTPS origins and paths. Never accept caller-supplied provider URLs or follow upstream redirects. Pass encoded query parameters, validate every configured origin and keep egress scoped where available. |
@@ -25,7 +25,7 @@ Assets include HERE credentials, MapTiler quota, provider budgets, address and t
 | --- | --- |
 | Ingress | 16 KiB body. Five suggestions per response, query/address up to 128 chars, provider IDs up to 256 chars. |
 | Routing | One routing request per analysis, no more than three returned options. Start with a 750-mile maximum per route and a maximum of 80 checkpoints per route. Apply an upfront straight-line bound before expensive provider work and a road-miles bound after routing. |
-| Weather | Cap at 300 unique sites per analysis across routes and overlay. Batch to fit documented provider constraints and a conservative URL budget, with at most three concurrent calls per analysis and shorter windows when possible. Preserve checkpoint coverage first and expose overlay coverage limits. |
+| Weather | Cap at 300 unique sites per analysis across routes and overlay. Reserve checkpoint sites first. The overlay can use up to 96 remaining sites and no more than 3,600 grid cells in its bounding box. Batch within the URL budget with at most three concurrent calls. Slider movement uses the returned snapshot locally. |
 | Transport | HERE uses HTTPS with certificate verification, 2 s connect, 5 s socket read and a shared 10 s budget checked across calls and response chunks. One retry is allowed after a connection timeout. Cap upstream identity-encoded JSON at 256 KiB for location calls and 4 MiB for routing. Enforce a hard 12 s request deadline at ingress where available. |
 | Output and quotas | Target at most 1.5 MB for a bounded analysis. Configure per-provider global window budgets below account limits and test limits end to end before release. Treat temporary errors and quota exhaustion as unavailable. |
 

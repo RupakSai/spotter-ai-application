@@ -4,6 +4,22 @@ export type Point = [number, number];
 export type Risk =
   "low" | "moderate" | "high" | "severe" | "no_travel" | "unknown";
 export type Spacing = "10" | "25" | "50";
+export type WeatherLayer = "wind" | "rain" | "snow";
+
+export interface ForecastCorridor {
+  anchorAt: string;
+  expiresAt: string | null;
+  siteCount: number;
+  grid: {
+    bounds: [number, number, number, number];
+    columns: number;
+    rows: number;
+    spacingKm: number;
+    cells: [number, number, number, number, number, number][];
+    mask: Point[][];
+  };
+  frames: Record<WeatherLayer, (number | null)[]>[];
+}
 
 export interface Suggestion {
   id: string;
@@ -61,7 +77,7 @@ export interface Analysis {
     explanation: string;
   };
   warnings: { code: string; message: string }[];
-  corridor: null;
+  corridor: ForecastCorridor | null;
 }
 
 export class ApiError extends Error {

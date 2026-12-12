@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { enterTrip, mockTrip } from "./fixtures";
-import { fixtureAnalysis } from "../src/test/fixtures";
+import { fixtureAnalysis, forecastTrip } from "../src/test/fixtures";
 
 test("plans a trip by keyboard, compares real options, zooms the map and inspects a checkpoint", async ({
   page,
@@ -22,6 +22,8 @@ test("plans a trip by keyboard, compares real options, zooms the map and inspect
   ).toBeVisible();
   const map = page.getByRole("region", { name: "Interactive route map" });
   await expect(map.locator("canvas")).toBeVisible();
+  const canvasBounds = await map.locator("canvas").boundingBox();
+  expect(canvasBounds?.height).toBeGreaterThan(300);
   await map.getByRole("button", { name: "Zoom in" }).click();
   await map.getByRole("button", { name: "Fit all routes" }).click();
   await page.getByRole("button", { name: /Route 3/ }).click();
@@ -71,7 +73,7 @@ for (const [width, height] of [
 ] as const) {
   test(`trip workspace is usable at ${width} × ${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await mockTrip(page);
+    await mockTrip(page, forecastTrip());
     await enterTrip(page);
     await page.getByRole("button", { name: "Analyze routes" }).click();
     await expect(
@@ -82,6 +84,14 @@ for (const [width, height] of [
         .getByRole("region", { name: "Interactive route map" })
         .locator("canvas"),
     ).toBeVisible();
+    const canvasBounds = await page.locator(".map-canvas canvas").boundingBox();
+    expect(canvasBounds?.height).toBeGreaterThan(300);
+    const nextHour = page.getByRole("button", { name: "Next forecast hour" });
+    await nextHour.click();
+    const slider = page.getByRole("slider", { name: "Forecast hour" });
+    await expect(slider).toHaveValue("1");
+    const sliderBounds = await slider.boundingBox();
+    expect(sliderBounds?.width).toBeGreaterThan(70);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(width);

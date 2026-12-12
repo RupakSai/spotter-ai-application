@@ -4,3 +4,4 @@ flexpolyline==0.1.0
 httpx>=0.28,<1
 pyproj>=3.7,<4
 redis>=7,<9
+shapely>=2.1,<3

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phases 1–4 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
+Each phase requires explicit authorization. Phases 1–5 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -21,8 +21,12 @@ Function-based endpoints resolve US locations and generate distinct truck routes
 
 The route analysis endpoint matches Open-Meteo forecasts to checkpoint ETAs, classifies and summarizes weather risk, and ranks eligible alternatives. Tests cover thresholds, expired forecasts, uncertain ETA windows, coverage, ranking and the complete mocked pipeline. The normalized hourly series is ready to reuse for the Phase 5 corridor.
 
-## Phase 4 scope
+## Phase 4 result
 
-Build the trip controls, map and summaries using the existing route contract. Show eligibility, unknown weather, forecast freshness, and estimated ETA quality. Use the checkpoint geometry references to draw risk-coloured segments. Keep the corridor slider for Phase 5.
+Routecast provides trip controls, a MapLibre map, ETA-based checkpoint and risk details, and backend-generated route comparisons. The frontend uses checkpoint geometry references for risk-coloured segments and resolves the departure time in the origin's time zone.
 
 The Phase 4 gate verified trip input, keyboard address selection, route and checkpoint comparison, a WebGL map, five responsive layouts, WCAG A/AA checks, and the production build with deterministic fixtures. Live HERE remains disabled pending account metering.
+
+## Phase 5 result
+
+The map shows wind, rain and snow in the union of route corridors with an accessible 49-position timeline. Sampling preserves the checkpoint forecast budget. Slider changes reuse the existing response and preserve the trip recommendation and ETA risk. The [API contract and performance evidence](docs/architecture.md#corridor-and-performance) cover the fixture-based gate and sampling limits. Phase 6 is ready for authorization.

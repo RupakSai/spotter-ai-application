@@ -67,7 +67,7 @@ it("submits resolved locations and interval, then opens a checkpoint with missin
   await fillLocations();
   fireEvent.click(screen.getByRole("radio", { name: "10 mi" }));
   fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
-  await screen.findByText("Route 1 has 50 fewer Severe miles than Route 2.");
+  await screen.findByText("Route 1 has 52.8 fewer Severe miles than Route 2.");
   const options = fetch.mock.calls.find(([url]) =>
     url.includes("/analyze/"),
   )?.[1];

@@ -22,11 +22,17 @@ from django.core.exceptions import RequestDataTooBig, TooManyFieldsSent
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.request import UnreadablePostError
 from django.views.decorators.csrf import ensure_csrf_cookie
-from pyproj import Geod
+from pyproj import Geod, Transformer
+from pyproj.exceptions import ProjError
 from redis.exceptions import RedisError
 from rest_framework.decorators import api_view
 from rest_framework.request import Request
 from rest_framework.response import Response
+from shapely import box, prepare
+from shapely.errors import GEOSException
+from shapely.geometry import LineString, MultiPolygon, Polygon
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import unary_union
 
 METRES_PER_MILE = 1609.344
 MAX_ROUTE_METRES = round(750 * METRES_PER_MILE)
@@ -126,6 +132,7 @@ class TripInput:
     departure: datetime
     load_lb: Decimal
     spacing_miles: int
+    include_corridor: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +242,15 @@ def analyze(request: HttpRequest) -> JsonResponse:
                 )
             result = normalize_routes(here.route(origin, destination, trip.departure), trip)
         analyze_route_weather(result, trip.load_lb, deadline)
+        if trip.include_corridor:
+            add_weather_corridor(result, deadline)
         response = api_json(result, request_id)
+        if len(response.content) > MAX_ANALYSIS_BYTES and result["corridor"] is not None:
+            result["corridor"] = None
+            corridor_warning(
+                result, "corridor_too_large", "The forecast overlay exceeded the response budget."
+            )
+            response = api_json(result, request_id)
         if len(response.content) > MAX_ANALYSIS_BYTES:
             raise ApiProblem(502, "route_payload_too_large", "The route geometry is too large.")
         return response
@@ -315,6 +330,7 @@ def parse_trip(request: HttpRequest) -> TripInput:
         "departureAt",
         "loadLb",
         "spacingMiles",
+        "includeCorridor",
     }
     if any(key not in permitted or len(values) != 1 for key, values in request.POST.lists()):
         raise invalid_input({"form": "Send one value for each supported field."})
@@ -342,7 +358,10 @@ def parse_trip(request: HttpRequest) -> TripInput:
     spacing = request.POST.get("spacingMiles", "")
     if spacing not in {"10", "25", "50"}:
         raise invalid_input({"spacingMiles": "Choose 10, 25, or 50 miles."})
-    return TripInput(origin, destination, departure, Decimal(load), int(spacing))
+    corridor = request.POST.get("includeCorridor", "0")
+    if corridor not in {"0", "1"}:
+        raise invalid_input({"form": "The forecast corridor flag must be 0 or 1."})
+    return TripInput(origin, destination, departure, Decimal(load), int(spacing), corridor == "1")
 
 
 def parse_location_input(name: str, location_id: str | None, address: str | None) -> LocationInput:
@@ -1944,3 +1963,208 @@ def analyze_route_weather(result: dict, load_lb: Decimal, deadline: float) -> No
     result["warnings"].extend(
         {"code": issue, "message": WEATHER_MESSAGES[issue]} for issue in issues
     )
+
+
+# Corridor forecasts use a shared grid across every alternative.
+
+CORRIDOR_RADIUS_M = 22_000
+CORRIDOR_INITIAL_SPACING_M = 24_000
+MAX_CORRIDOR_SITES = 96
+CORRIDOR_TIMELINE_HOURS = 48
+TO_MERCATOR = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
+FROM_MERCATOR = Transformer.from_crs("EPSG:3857", "EPSG:4326", always_xy=True)
+
+
+@dataclass(frozen=True, slots=True)
+class CorridorGrid:
+    bounds: tuple[float, float, float, float]
+    columns: int
+    rows: int
+    spacing_km: float
+    sites: tuple[ForecastPoint, ...]
+    cells: tuple[tuple[int, int, int, int, int, int], ...]
+    mask: tuple[tuple[Coordinate, ...], ...]
+
+
+def corridor_routes(routes: list[dict]) -> list[tuple[Coordinate, ...]]:
+    lines: dict[tuple[Coordinate, ...], None] = {}
+    for route in routes:
+        geometry = route["geometry"]
+        coordinates = geometry["coordinates"]
+        parts = [coordinates] if geometry["type"] == "LineString" else coordinates
+        for line in parts:
+            lines[tuple(tuple(point) for point in line)] = None
+    return list(lines)
+
+
+def build_corridor_grid(routes: list[dict], budget: int) -> CorridorGrid | None:
+    lines = corridor_routes(routes)
+    if not lines or budget < 4:
+        return None
+    min_lon, min_lat, max_lon, max_lat = (
+        min(point[0] for line in lines for point in line),
+        min(point[1] for line in lines for point in line),
+        max(point[0] for line in lines for point in line),
+        max(point[1] for line in lines for point in line),
+    )
+    if max_lon - min_lon >= 180 or max(abs(min_lat), abs(max_lat)) >= 83:
+        return None
+    # Mercator's local scale keeps the physical sampling distances comparable across latitudes.
+    scale = 1 / math.cos(math.radians((min_lat + max_lat) / 2))
+    strips = []
+    for line in lines:
+        longitude, latitude = zip(*line, strict=True)
+        x, y = TO_MERCATOR.transform(longitude, latitude, errcheck=True)
+        shape = LineString(zip(x, y, strict=True)).simplify(1200 * scale)
+        strips.append(shape.buffer(CORRIDOR_RADIUS_M * scale))
+    ribbon = unary_union(strips)
+    if ribbon.is_empty:
+        return None
+    prepare(ribbon)
+
+    step = CORRIDOR_INITIAL_SPACING_M * scale
+    for _ in range(8):
+        grid = sample_corridor_cells(ribbon, step, budget, scale)
+        if grid:
+            return grid
+        step *= 1.35
+    return None
+
+
+def sample_corridor_cells(
+    ribbon: BaseGeometry, step: float, budget: int, scale: float
+) -> CorridorGrid | None:
+    left, bottom, right, top = ribbon.bounds
+    west, south = math.floor(left / step), math.floor(bottom / step)
+    east, north = math.ceil(right / step), math.ceil(top / step)
+    columns, rows = east - west, north - south
+    if columns * rows > 3600 or not columns or not rows:
+        return None
+    indices: dict[tuple[int, int], int] = {}
+    cells = []
+    for row in range(rows):
+        y = north - 1 - row
+        for column in range(columns):
+            x = west + column
+            if not ribbon.intersects(box(x * step, y * step, (x + 1) * step, (y + 1) * step)):
+                continue
+            corners = ((x, y + 1), (x + 1, y + 1), (x, y), (x + 1, y))
+            nw, ne, sw, se = (indices.setdefault(point, len(indices)) for point in corners)
+            if len(indices) > budget:
+                return None
+            cells.append((column, row, nw, ne, sw, se))
+    minimum = FROM_MERCATOR.transform(west * step, south * step, errcheck=True)
+    maximum = FROM_MERCATOR.transform(east * step, north * step, errcheck=True)
+    if minimum[0] >= maximum[0] or maximum[0] - minimum[0] >= 180:
+        return None
+    sites = tuple(
+        forecast_point(FROM_MERCATOR.transform(x * step, y * step, errcheck=True))
+        for x, y in indices
+    )
+    mask = corridor_mask(ribbon, west, north, step, scale)
+    return CorridorGrid(
+        (*minimum, *maximum),
+        columns,
+        rows,
+        step / scale / 1000,
+        sites,
+        tuple(cells),
+        mask,
+    )
+
+
+def corridor_mask(
+    ribbon: BaseGeometry,
+    west: int,
+    north: int,
+    step: float,
+    scale: float,
+) -> tuple[tuple[Coordinate, ...], ...]:
+    shape = ribbon.simplify(1200 * scale)
+    polygons = shape.geoms if isinstance(shape, MultiPolygon) else (shape,)
+    return tuple(
+        tuple((round(x / step - west, 3), round(north - y / step, 3)) for x, y in ring.coords)
+        for polygon in polygons
+        if isinstance(polygon, Polygon)
+        for ring in (polygon.exterior, *polygon.interiors)
+    )
+
+
+def corridor_warning(result: dict, code: str, message: str) -> None:
+    result["warnings"].append({"code": code, "message": message})
+
+
+def add_weather_corridor(result: dict, deadline: float) -> None:
+    reserved = {
+        forecast_point(tuple(point["coordinates"]))
+        for route in result["routes"]
+        for point in route["checkpoints"]
+    }
+    remaining = min(MAX_CORRIDOR_SITES, MAX_WEATHER_POINTS - len(reserved))
+    if time.monotonic() >= deadline:
+        corridor_warning(
+            result, "corridor_timeout", "The forecast overlay ran out of request time."
+        )
+        return
+    try:
+        grid = build_corridor_grid(result["routes"], remaining)
+    except (GEOSException, ProjError, ProviderDataError):
+        grid = None
+    if grid is None:
+        corridor_warning(
+            result,
+            "corridor_unavailable",
+            "A forecast corridor could not be sampled for this trip.",
+        )
+        return
+
+    now = datetime.now(UTC)
+    start = utc_hours(now, now).start
+    window = HourWindow(start, start + CORRIDOR_TIMELINE_HOURS * HOUR_S)
+    forecasts = load_forecasts(list(grid.sites), window, deadline, reference=now)
+    retrieved_at = datetime.now(UTC)
+    fresh = {
+        point: series for point, series in forecasts.series.items() if series.is_fresh(retrieved_at)
+    }
+    result["corridor"] = {
+        "anchorAt": iso_utc(datetime.fromtimestamp(start, UTC)),
+        "expiresAt": min((iso_utc(series.expires_at) for series in fresh.values()), default=None),
+        "grid": {
+            "bounds": grid.bounds,
+            "columns": grid.columns,
+            "rows": grid.rows,
+            "spacingKm": round(grid.spacing_km, 1),
+            "cells": grid.cells,
+            "mask": grid.mask,
+        },
+        "siteCount": len(grid.sites),
+        "frames": corridor_frames(grid.sites, fresh, start),
+    }
+    if len(fresh) < len(grid.sites):
+        corridor_warning(
+            result, "corridor_partial", "Some corridor forecast locations are unavailable."
+        )
+
+
+def corridor_frames(
+    sites: tuple[ForecastPoint, ...],
+    forecasts: dict[ForecastPoint, ForecastSeries],
+    start: int,
+) -> list[dict[str, list[float | None]]]:
+    missing = WeatherValues()
+    series = [forecasts[point].hours if point in forecasts else {} for point in sites]
+    frames = []
+    for hour in range(start, start + (CORRIDOR_TIMELINE_HOURS + 1) * HOUR_S, HOUR_S):
+        values_at_hour = [values.get(hour, missing) for values in series]
+        frames.append(
+            {
+                "wind": [overlay_value(values.wind_mph, 1) for values in values_at_hour],
+                "rain": [overlay_value(values.rain_in_hr, 3) for values in values_at_hour],
+                "snow": [overlay_value(values.snow_in_hr, 3) for values in values_at_hour],
+            }
+        )
+    return frames
+
+
+def overlay_value(value: Fraction | None, decimals: int) -> float | None:
+    return round(float(value), decimals) if value is not None else None

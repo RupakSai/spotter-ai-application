@@ -589,3 +589,57 @@ def test_open_meteo_request_does_not_start_after_a_deadline(mocked_services):
         with pytest.raises(httpx.ReadTimeout):
             provider.request(POINTS[:1], WINDOW)
     assert not mocked_services.calls
+
+
+def test_opt_in_corridor_reuses_normalized_forecasts_without_changing_recommendation(
+    client,
+    mocked_services,
+):
+    departure = (NOW + timedelta(hours=1)).replace(minute=5, second=0, microsecond=0)
+    geocode_pair(mocked_services)
+    routes = [{"id": "origin-to-destination", "sections": [section(BEND, departure)]}]
+    provider(mocked_services, "routing", {"routes": routes})
+    upstream = mocked_services.get(URL).mock(
+        side_effect=lambda request: forecast_response(
+            request,
+            wind=lambda hour: 16 if hour % 7200 else 33,
+            rain=5.08,
+            snow=2.54,
+        )
+    )
+    base = post(client, trip_fields(departure))
+    assert base.status_code == 200, base.content
+    assert base.json()["corridor"] is None
+    route_points = upstream.call_count
+
+    response = post(client, {**trip_fields(departure), "includeCorridor": "1"})
+    assert response.status_code == 200, response.content
+    result = response.json()
+    corridor = result["corridor"]
+    assert result["recommendation"] == base.json()["recommendation"]
+    assert result["routes"][0]["riskSummary"] == base.json()["routes"][0]["riskSummary"]
+    assert corridor["expiresAt"]
+    assert len(corridor["frames"]) == 49
+    assert len(corridor["frames"][0]["wind"]) == corridor["siteCount"]
+    assert corridor["frames"][0]["wind"] != corridor["frames"][1]["wind"]
+    assert set(corridor["frames"][0]["rain"]) == {0.2}
+    assert set(corridor["frames"][48]["snow"]) == {1.0}
+    corridor_calls = list(upstream.calls)[route_points:]
+    sites = [point for call in corridor_calls for point in requested_points(call.request)]
+    assert len(set(sites)) == len(sites) == corridor["siteCount"] <= views.MAX_CORRIDOR_SITES
+    assert len(corridor_calls) < len(sites)
+    assert len(response.content) < 150_000
+
+
+def test_corridor_timeout_preserves_routing_payload_and_rec_does_not_change(mocked_services):
+    result = {
+        "routes": [],
+        "warnings": [],
+        "corridor": None,
+        "recommendation": {"routeId": "route-1"},
+    }
+    views.add_weather_corridor(result, time.monotonic() - 1)
+    assert result["corridor"] is None
+    assert result["recommendation"]["routeId"] == "route-1"
+    assert result["warnings"][0]["code"] == "corridor_timeout"
+    assert not mocked_services.calls

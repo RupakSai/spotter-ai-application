@@ -31,9 +31,13 @@ idna==3.22
     # via
     #   anyio
     #   httpx
+numpy==2.5.5
+    # via shapely
 pyproj==3.8.0
     # via -r requirements.in
 redis==8.2.0
+    # via -r requirements.in
+shapely==2.2.0
     # via -r requirements.in
 sqlparse==0.6.1
     # via django

@@ -60,6 +60,8 @@ export default defineConfig(({ mode }) => {
           "src/mapData.ts",
           "src/App.tsx",
           "src/LocationField.tsx",
+          "src/forecast.ts",
+          "src/ForecastTimeline.tsx",
         ],
       },
     },

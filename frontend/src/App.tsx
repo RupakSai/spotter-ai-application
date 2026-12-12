@@ -7,12 +7,18 @@ import {
   Search,
   Truck,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { FormEvent } from "react";
 import { analyzeTrip, ApiError, checkHealth, resolveOrigin } from "./api";
 import type { Analysis, Location, Spacing, Suggestion } from "./api";
 import { LocationField } from "./LocationField";
-import { RouteMap } from "./RouteMap";
 import { CheckpointDetail, RiskLegend, TripResults } from "./TripResults";
 import {
   departureDefault,
@@ -28,6 +34,9 @@ interface Place {
 }
 
 const blankPlace: Place = { text: "" };
+const RouteMap = lazy(() =>
+  import("./RouteMap").then((module) => ({ default: module.RouteMap })),
+);
 
 export function App() {
   const [health, setHealth] = useState("Connecting…");
@@ -183,6 +192,7 @@ export function App() {
         departureAt,
         loadLb: weight,
         spacingMiles: spacing,
+        includeCorridor: "1",
       });
       params.set(
         destination.selection ? "destinationId" : "destinationAddress",
@@ -400,21 +410,32 @@ export function App() {
             <RiskLegend />
           </div>
         </aside>
-        <RouteMap
-          analysis={analysis}
-          routeId={routeId}
-          checkpoint={checkpointIndex}
-          pending={pending}
-          onSelect={selectRoute}
+        <Suspense
+          fallback={
+            <section className="map-panel" aria-label="Interactive route map">
+              <p className="map-caption" role="status">
+                Loading map…
+              </p>
+            </section>
+          }
         >
-          {checkpoint && checkpointIndex !== null && (
-            <CheckpointDetail
-              point={checkpoint}
-              index={checkpointIndex}
-              onClose={() => setCheckpointIndex(null)}
-            />
-          )}
-        </RouteMap>
+          <RouteMap
+            analysis={analysis}
+            routeId={routeId}
+            checkpoint={checkpointIndex}
+            timeZone={zone}
+            pending={pending}
+            onSelect={selectRoute}
+          >
+            {checkpoint && checkpointIndex !== null && (
+              <CheckpointDetail
+                point={checkpoint}
+                index={checkpointIndex}
+                onClose={() => setCheckpointIndex(null)}
+              />
+            )}
+          </RouteMap>
+        </Suspense>
         <TripResults
           analysis={analysis}
           routeId={routeId}
