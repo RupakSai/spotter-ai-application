@@ -1,6 +1,6 @@
 # Spotter truck routing assessment
 
-A weather-aware trip planner with a React/TypeScript frontend and Django REST API. The backend resolves locations, analyzes truck routes against arrival-time weather forecasts, and recommends an eligible route. The frontend currently displays connection status. Automated tests run offline.
+A weather-aware trip planner with a React/TypeScript frontend and Django REST API. The backend resolves locations, analyzes truck routes against arrival-time weather forecasts, and recommends an eligible route. The Routecast workspace provides trip planning, an interactive map and route comparisons. Automated tests run offline.
 
 ## Run locally
 
@@ -37,7 +37,7 @@ Keep existing .env files private and intact. If starting without one, use .env.e
 
 Vite maps only the MapTiler browser credential. Django reads the HERE key from its process environment. The app builds, serves health, and runs its offline tests without a real key.
 
-Live HERE access defaults to off. Keep it off until the provider confirms permitted use and account quotas. After confirmation, supply the key through the private process environment and set `HERE_LIVE_ENABLED=1` and the approved `HERE_CALLS_PER_SECOND`, `HERE_CALLS_PER_MINUTE`, and `HERE_CALLS_PER_DAY` budgets. Production additionally requires a shared TLS Redis quota store (direct `rediss://` URL). See the [routing API contract](docs/architecture.md#rest-contract).
+Live HERE access defaults to off. The project owner confirmed permission for the assessment. Keep live calls off until account quotas and alternative-route metering are verified. After verification, supply the key through the private process environment and set `HERE_LIVE_ENABLED=1` and the approved `HERE_CALLS_PER_SECOND`, `HERE_CALLS_PER_MINUTE`, and `HERE_CALLS_PER_DAY` budgets. Production additionally requires a shared TLS Redis quota store (direct `rediss://` URL). See the [routing API contract](docs/architecture.md#rest-contract).
 
 Django reads `OPEN_METEO_BASE_URL` from its process environment and allows only `https://api.open-meteo.com/v1`. The local default enables forecasts. Production requires `OPEN_METEO_LIVE_ENABLED=1` after terms are confirmed, configured site-unit budgets using `OPEN_METEO_SITES_PER_MINUTE`, `OPEN_METEO_SITES_PER_HOUR`, and `OPEN_METEO_SITES_PER_DAY`, and the shared TLS quota store. `OPEN_METEO_BATCH_SIZE` and `OPEN_METEO_CONCURRENCY` configure bounded transport. Provider failures preserve the routing response and mark affected weather unknown.
 
@@ -59,6 +59,7 @@ From frontend/ with Node 24 active:
 npm run lint
 npm run format:check
 npm test
+npm run test:browser
 npm run build
 npm audit --audit-level=low
 ```

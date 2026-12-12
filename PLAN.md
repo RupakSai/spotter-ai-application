@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phases 1–3 are complete. Live HERE access remains gated on account confirmation.
+Each phase requires explicit authorization. Phases 1–4 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -24,3 +24,5 @@ The route analysis endpoint matches Open-Meteo forecasts to checkpoint ETAs, cla
 ## Phase 4 scope
 
 Build the trip controls, map and summaries using the existing route contract. Show eligibility, unknown weather, forecast freshness, and estimated ETA quality. Use the checkpoint geometry references to draw risk-coloured segments. Keep the corridor slider for Phase 5.
+
+The Phase 4 gate verified trip input, keyboard address selection, route and checkpoint comparison, a WebGL map, five responsive layouts, WCAG A/AA checks, and the production build with deterministic fixtures. Live HERE remains disabled pending account metering.

@@ -65,6 +65,10 @@ The hosted decision still needs confirmation that the intended audience and use 
 
 ## Phase 3 weather verification
 
-One local Open-Meteo request for a public US coordinate confirmed the shape of the two requested UTC rows, zero UTC offset, identity encoding, and the hourly units km/h, mm, mm, and cm for wind, rain, showers, and snowfall. The automated suite uses mocked providers. No live HERE requests ran in Phase 3. The account-specific HERE and hosted licensing gates still apply.
+One local Open-Meteo request for a public US coordinate confirmed the shape of the two requested UTC rows, zero UTC offset, identity encoding, and the hourly units km/h, mm, mm, and cm for wind, rain, showers, and snowfall. The automated suite uses mocked providers. No live HERE requests ran in Phase 3. The account-specific HERE quota and hosted licensing gates still apply.
 
 [Open-Meteo forecast period and units](https://open-meteo.com/en/docs) · [Open-Meteo quotas and call weights](https://open-meteo.com/en/pricing)
+
+## Phase 4 HERE permission update
+
+On December 12, 2026, the project owner confirmed that HERE permits the intended assessment use case. Permission is settled for that scope. Additional live calls remain disabled until the account's burst and sustained limits, monthly allowance, overage policy, and alternative-route metering are verified. Public documentation and the existing data-plane key do not establish those account-specific values. Phase 4 uses deterministic fixtures for successful trip analyses.

@@ -194,6 +194,28 @@ def suggestions(request: HttpRequest) -> JsonResponse:
         return problem_response(problem, request_id)
 
 
+@ensure_csrf_cookie
+def location_detail(request: HttpRequest) -> JsonResponse:
+    request_id = uuid4().hex
+    try:
+        require_method(request, "GET")
+        if len(request.META.get("QUERY_STRING", "")) > 2048:
+            raise ApiProblem(413, "request_too_large", "The location query is too large.")
+        if set(request.GET) not in ({"id"}, {"q"}) or any(
+            len(values) != 1 for _, values in request.GET.lists()
+        ):
+            raise invalid_input({"origin": "Enter one address or select a suggestion."})
+        origin = parse_location_input("origin", request.GET.get("id"), request.GET.get("q"))
+        limit_request(request, "location-detail", 30)
+        with HereClient() as here:
+            candidate = here.location(origin)
+        return api_json(
+            {**candidate.suggestion(), "coordinates": candidate.coordinates}, request_id
+        )
+    except (ApiProblem, ProviderDataError, TooManyFieldsSent) as problem:
+        return problem_response(problem, request_id)
+
+
 def analyze(request: HttpRequest) -> JsonResponse:
     request_id = uuid4().hex
     try:
@@ -403,6 +425,9 @@ class HereClient:
         return [dict(zip(("id", "label"), item, strict=True)) for item in suggestions]
 
     def resolve(self, location: LocationInput) -> Coordinate:
+        return self.location(location).coordinates
+
+    def location(self, location: LocationInput) -> Candidate:
         if location.is_id:
             payload = self.get("lookup", {"id": location.value})
             candidates = [] if payload is None else [candidate_from(payload)]
@@ -577,7 +602,7 @@ def candidate_from(item: dict) -> Candidate:
     return Candidate(location_id, label, point, score)
 
 
-def resolve_candidate(candidates: list[Candidate], field: str) -> Coordinate:
+def resolve_candidate(candidates: list[Candidate], field: str) -> Candidate:
     viable = [
         candidate for candidate in candidates if candidate.score is None or candidate.score >= 0.65
     ]
@@ -602,7 +627,7 @@ def resolve_candidate(candidates: list[Candidate], field: str) -> Coordinate:
         and best.score >= 0.9
         and all(item.score is not None and best.score - item.score >= 0.15 for item in ranked[1:])
     ):
-        return best.coordinates
+        return best
     raise ApiProblem(
         422,
         "ambiguous_location",

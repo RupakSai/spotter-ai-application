@@ -7,14 +7,14 @@ The private assessment has two pages. This checklist paraphrases the source for 
 | Done | ID | Source | Client requirement | Acceptance evidence | Phase |
 | --- | --- | --- | --- | --- | --- |
 | [ ] | R01 | p. 1 | React + Django web app for choosing a truck route using weather, cargo load and travel time | Working route analysis in the browser against the Django API | 2–4 |
-| [ ] | R02 | p. 1 | Enter origin and destination | Accepted addresses resolve independently. Invalid and ambiguous locations get actionable feedback. | 2, 4 |
-| [ ] | R03 | p. 1 | Enter departure date and time | Display the selected zone and send an offset-aware departure. Check date and time boundaries. | 2, 4 |
-| [ ] | R04 | p. 1 | Enter load weight | Cargo weight in pounds drives risk overrides. Test the strict threshold values. | 3, 4 |
+| [x] | R02 | p. 1 | Enter origin and destination | Accepted addresses resolve independently. Invalid and ambiguous locations get actionable feedback. | 2, 4 |
+| [x] | R03 | p. 1 | Enter departure date and time | Display the selected zone and send an offset-aware departure. Check date and time boundaries. | 2, 4 |
+| [x] | R04 | p. 1 | Enter load weight | Cargo weight in pounds drives risk overrides. Test the strict threshold values. | 3, 4 |
 | [x] | R05 | p. 1 | Generate three route options using a routing API | Request a primary and two alternatives. Three real options on representative trips. Surface the actual count if fewer are returned. | 2 |
 | [x] | R06 | p. 1 | Sample weather every 10, 25 or 50 miles using the estimated arrival time | Parameterized distance and ETA tests for all spacings plus a trailing partial interval | 2–3 |
 | [x] | R07 | pp. 1–2 | Classify checkpoint weather with the wind, rain, snow and load rules | Boundary, override, mixed hazards, units and missing-value tests | 3 |
 | [x] | R08 | pp. 1–2 | Recommend the best route using the exact priority order below | Isolate each tie-break and test both empty and ineligible route sets. | 3 |
-| [ ] | R09 | p. 1 | Map all routes, checkpoints, risks, ETAs and route summaries | Browser test for route visibility, selected route, checkpoints and summary consistency | 4 |
+| [x] | R09 | p. 1 | Map all routes, checkpoints, risks, ETAs and route summaries | Browser test for route visibility, selected route, checkpoints and summary consistency | 4 |
 | [ ] | R10 | p. 1 | Trip-corridor weather heatmap with a 0–48 hour slider | Change hours and verify intensity, clipping/coverage, legend, endpoint accessibility and map responsiveness. | 5 |
 | [ ] | R11 | p. 2 | GitHub repository | Reviewed public repository with lock files and setup documentation | 8 |
 | [ ] | R12 | p. 2 | Hosted application | Smoke test the deployed demo on its public URL. | 8 |
@@ -42,3 +42,5 @@ Wind at 55 mph or higher is No Travel at any load. At 45–54 mph, load **over**
 - [x] The API keeps routes with absent or expired forecasts and reports unknown segments and eligibility. Phase 4 will display both.
 - [x] The backend applies and tests the threshold, segment and recommendation interpretations in [Architecture](docs/architecture.md).
 - [ ] Complete provider licensing, hosted quota and production controls before public delivery.
+
+- [x] Phase 4 verifies keyboard autocomplete, departure conversion at the origin, route and checkpoint selection, and five responsive layouts with deterministic data.

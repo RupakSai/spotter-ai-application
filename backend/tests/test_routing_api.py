@@ -529,3 +529,32 @@ def test_oversized_normalized_route_is_not_returned(client, offline, attributes,
     geocode_pair(offline)
     provider(offline, "routing", {"routes": options(attributes, 1)})
     error(post(client, attributes), 502, "route_payload_too_large")
+
+
+def test_location_details_supply_origin_coordinates_and_csrf_cookie(client, offline):
+    here = provider(offline, "lookup", location("here:test:origin", BEND[0]))
+    response = client.get("/api/geocoding/location/", {"id": "here:test:origin"})
+    assert response.status_code == 200
+    assert response.json() == {
+        "id": "here:test:origin",
+        "label": "Example City",
+        "coordinates": list(BEND[0]),
+    }
+    assert "csrftoken" in response.cookies
+    assert response["Cache-Control"] == "no-store"
+    assert here.call_count == 1
+
+
+def test_location_details_reject_ambiguous_query_shape(client, offline):
+    response = client.get(
+        "/api/geocoding/location/", {"id": "here:test:origin", "q": "Other address"}
+    )
+    error(response, 400, "invalid_input")
+    assert not offline.calls
+
+
+def test_location_details_geocode_typed_origin(client, offline):
+    provider(offline, "geocode", {"items": [location("here:test:origin", BEND[0])]})
+    response = client.get("/api/geocoding/location/", {"q": "Example City"})
+    assert response.status_code == 200
+    assert response.json()["coordinates"] == list(BEND[0])

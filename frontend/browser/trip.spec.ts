@@ -1,0 +1,89 @@
+import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { enterTrip, mockTrip } from "./fixtures";
+import { fixtureAnalysis } from "../src/test/fixtures";
+
+test("plans a trip by keyboard, compares real options, zooms the map and inspects a checkpoint", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.name));
+  await mockTrip(page);
+  await enterTrip(page);
+  await page.getByText("10 mi", { exact: true }).click();
+  const responsePromise = page.waitForResponse("**/api/routes/analyze/");
+  await page.getByRole("button", { name: "Analyze routes" }).click();
+  const response = await responsePromise;
+  const submitted = new URLSearchParams(response.request().postData() ?? "");
+  expect(submitted.get("spacingMiles")).toBe("10");
+  expect(submitted.get("departureAt")).toMatch(/Z$/);
+  await expect(
+    page.getByText("Recommended route", { exact: true }),
+  ).toBeVisible();
+  const map = page.getByRole("region", { name: "Interactive route map" });
+  await expect(map.locator("canvas")).toBeVisible();
+  await map.getByRole("button", { name: "Zoom in" }).click();
+  await map.getByRole("button", { name: "Fit all routes" }).click();
+  await page.getByRole("button", { name: /Route 3/ }).click();
+  await expect(page.getByRole("button", { name: /Route 3/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page
+    .getByRole("combobox", { name: "Inspect checkpoint" })
+    .selectOption("2");
+  await expect(
+    page.getByRole("heading", { name: "Checkpoint 3" }),
+  ).toBeVisible();
+  await expect(
+    map.getByText("Unavailable", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Critical truck restriction", { exact: false }),
+  ).toBeVisible();
+  await map.getByRole("button", { name: "Close checkpoint details" }).click();
+  expect(errors).toEqual([]);
+  const audit = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+});
+
+test("explains all-ineligible results and fewer alternatives", async ({
+  page,
+}) => {
+  await mockTrip(page, fixtureAnalysis(2, false));
+  await enterTrip(page);
+  await page.getByRole("button", { name: "Analyze routes" }).click();
+  await expect(page.getByText("No eligible recommendation")).toBeVisible();
+  await expect(
+    page.getByText("Only 2 of 3 route options are available."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /Route 3/ })).toHaveCount(0);
+});
+
+for (const [width, height] of [
+  [1920, 1080],
+  [1440, 900],
+  [1280, 720],
+  [768, 1024],
+  [390, 844],
+] as const) {
+  test(`trip workspace is usable at ${width} × ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await mockTrip(page);
+    await enterTrip(page);
+    await page.getByRole("button", { name: "Analyze routes" }).click();
+    await expect(
+      page.getByText("Recommended route", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Interactive route map" })
+        .locator("canvas"),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  });
+}
