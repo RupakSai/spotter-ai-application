@@ -53,12 +53,35 @@ export function App() {
   const [error, setError] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
   const [choices, setChoices] = useState<Record<string, Suggestion[]>>({});
-  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    analysis: Analysis;
+    zone: string;
+    receivedAt: number;
+  }>();
+  const [forecastClock, setForecastClock] = useState(0);
   const [routeId, setRouteId] = useState<string | null>(null);
   const [checkpointIndex, setCheckpointIndex] = useState<number | null>(null);
   const request = useRef<AbortController | null>(null);
   const hasEditedTime = useRef(false);
   const zone = resolved ? timeZoneAt(resolved.coordinates) : undefined;
+  const analysis = snapshot?.analysis ?? null;
+  const currentTime = Math.max(snapshot?.receivedAt ?? 0, forecastClock);
+  const routeExpiry = Date.parse(analysis?.expiresAt ?? "");
+  const corridorExpiry = Date.parse(analysis?.corridor?.expiresAt ?? "");
+  const forecastExpired = routeExpiry <= currentTime;
+  const corridorExpired = corridorExpiry <= currentTime;
+
+  useEffect(() => {
+    const next = Math.min(
+      ...[routeExpiry, corridorExpiry].filter((expiry) => expiry > currentTime),
+    );
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(
+      () => setForecastClock(Date.now()),
+      Math.max(1, next - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [corridorExpiry, currentTime, routeExpiry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -171,13 +194,10 @@ export function App() {
         });
         return;
       }
+      const departureZone = timeZoneAt(location.coordinates);
       let departureAt: string;
       try {
-        departureAt = departureInstant(
-          date,
-          time,
-          timeZoneAt(location.coordinates),
-        );
+        departureAt = departureInstant(date, time, departureZone);
       } catch (failure) {
         setFields({
           departureAt:
@@ -200,7 +220,11 @@ export function App() {
       );
       const result = await analyzeTrip(params, controller.signal);
       if (controller.signal.aborted) return;
-      setAnalysis(result);
+      setSnapshot({
+        analysis: result,
+        zone: departureZone,
+        receivedAt: Date.now(),
+      });
       setStale(false);
       setRouteId(result.recommendation.routeId ?? result.routes[0]?.id ?? null);
       setCheckpointIndex(null);
@@ -423,7 +447,8 @@ export function App() {
             analysis={analysis}
             routeId={routeId}
             checkpoint={checkpointIndex}
-            timeZone={zone}
+            timeZone={snapshot?.zone}
+            forecastExpired={corridorExpired}
             pending={pending}
             onSelect={selectRoute}
           >
@@ -438,6 +463,7 @@ export function App() {
         </Suspense>
         <TripResults
           analysis={analysis}
+          forecastExpired={forecastExpired}
           routeId={routeId}
           selectedCheckpoint={checkpointIndex}
           onSelect={selectRoute}

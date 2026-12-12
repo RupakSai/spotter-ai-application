@@ -643,3 +643,53 @@ def test_corridor_timeout_preserves_routing_payload_and_rec_does_not_change(mock
     assert result["recommendation"]["routeId"] == "route-1"
     assert result["warnings"][0]["code"] == "corridor_timeout"
     assert not mocked_services.calls
+
+
+@pytest.mark.parametrize("spacing", [10, 25, 50])
+def test_long_trip_uses_real_intervals_and_reuses_forecasts_across_analyses(
+    client, mocked_services, spacing
+):
+    points = [
+        (-97.13, 32.74),
+        (-94.08, 33.43),
+        (-92.29, 34.74),
+        (-90.05, 35.15),
+        (-87.03, 35.79),
+        (-86.78, 36.16),
+    ]
+    alternate = points.copy()
+    alternate[2] = (-92.29, 34.94)
+    departure = (NOW + timedelta(hours=1)).replace(second=0, microsecond=0)
+    geocode_pair(mocked_services, origin=points[0], destination=points[-1])
+    provider(
+        mocked_services,
+        "routing",
+        {
+            "routes": [
+                {"id": "first", "sections": [section(points, departure)]},
+                {"id": "second", "sections": [section(alternate, departure)]},
+            ]
+        },
+    )
+    meteo = mocked_services.get(URL).mock(side_effect=forecast_response)
+    fields = {**trip_fields(departure), "spacingMiles": str(spacing), "includeCorridor": "1"}
+    result = post(client, fields)
+    assert result.status_code == 200
+    data = result.json()
+    assert len(data["routes"]) == 2
+    for route in data["routes"]:
+        assert 600 < route["distanceM"] / views.METRES_PER_MILE < 750
+        checkpoints = route["checkpoints"]
+        assert len(checkpoints) <= views.MAX_CHECKPOINTS
+        assert checkpoints[1]["distanceM"] == pytest.approx(spacing * views.METRES_PER_MILE)
+        assert checkpoints[-1]["distanceM"] == route["distanceM"]
+        assert checkpoints[0]["eta"] < checkpoints[-1]["eta"]
+        assert route["riskSummary"]["weatherCoveragePercent"] == 100
+    assert data["recommendation"]["routeId"]
+    assert len(data["corridor"]["frames"]) == 49
+    charged = [point for call in meteo.calls for point in requested_points(call.request)]
+    assert len(set(charged)) <= views.MAX_WEATHER_POINTS
+    assert all(len(requested_points(call.request)) <= 20 for call in meteo.calls)
+    before = meteo.call_count
+    assert post(client, fields).json()["recommendation"] == data["recommendation"]
+    assert meteo.call_count == before

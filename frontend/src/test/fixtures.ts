@@ -142,7 +142,7 @@ export function fixtureAnalysis(count = 3, eligible = true): Analysis {
   return {
     routes,
     generatedAt: new Date(anchor).toISOString(),
-    expiresAt: new Date(anchor + 3600000).toISOString(),
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
     requestedRouteCount: 3,
     corridor: null,
     recommendation: eligible
@@ -231,7 +231,7 @@ export function corridorFixture(
   const nodes = [...positions.keys()].map((key) => key.split(",").map(Number));
   return {
     anchorAt: "2026-12-12T14:00:00Z",
-    expiresAt: "2026-12-12T15:00:00Z",
+    expiresAt: new Date(Date.now() + 3600000).toISOString(),
     siteCount: positions.size,
     grid: {
       columns,

@@ -96,7 +96,10 @@ export function CheckpointDetail({
         </div>
       </div>
       <p className="checkpoint-risk">
-        <strong style={{ color: risk.color }}>{risk.label}</strong>{" "}
+        <strong>
+          <i aria-hidden="true" style={{ backgroundColor: risk.color }} />
+          {risk.label}
+        </strong>{" "}
         {point.riskExplanation}
       </p>
       {point.etaWindow && (
@@ -227,11 +230,13 @@ function RouteCard({
 
 export function TripResults({
   analysis,
+  forecastExpired,
   routeId,
   selectedCheckpoint,
   onSelect,
 }: {
   analysis: Analysis | null;
+  forecastExpired: boolean;
   routeId: string | null;
   selectedCheckpoint: number | null;
   onSelect: (id: string, checkpoint?: number) => void;
@@ -253,21 +258,27 @@ export function TripResults({
       ) : (
         <div className="results-content">
           <div
-            className={`recommendation ${analysis.recommendation.routeId ? "" : "no-recommendation"}`}
+            className={`recommendation ${analysis.recommendation.routeId && !forecastExpired ? "" : "no-recommendation"}`}
             role="status"
           >
-            {analysis.recommendation.routeId ? (
+            {analysis.recommendation.routeId && !forecastExpired ? (
               <ShieldCheck size={17} />
             ) : (
               <AlertTriangle size={17} />
             )}
             <div>
               <strong>
-                {analysis.recommendation.routeId
-                  ? "Recommended route"
-                  : "No eligible recommendation"}
+                {forecastExpired
+                  ? "Trip forecast expired"
+                  : analysis.recommendation.routeId
+                    ? "Recommended route"
+                    : "No eligible recommendation"}
               </strong>
-              <p>{analysis.recommendation.explanation}</p>
+              <p>
+                {forecastExpired
+                  ? "Analyze again to refresh the route recommendation and checkpoint weather."
+                  : analysis.recommendation.explanation}
+              </p>
             </div>
           </div>
           {analysis.warnings.length > 0 && (
@@ -309,7 +320,9 @@ export function TripResults({
               route={route}
               order={index + 1}
               selected={route.id === routeId}
-              recommended={route.id === analysis.recommendation.routeId}
+              recommended={
+                !forecastExpired && route.id === analysis.recommendation.routeId
+              }
               onSelect={() => onSelect(route.id)}
             />
           ))}

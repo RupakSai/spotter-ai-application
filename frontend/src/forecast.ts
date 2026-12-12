@@ -117,10 +117,11 @@ export function renderForecastPixels(
   grid: ForecastCorridor["grid"],
   values: (number | null)[],
   layer: WeatherLayer,
+  buffer?: Uint8ClampedArray<ArrayBuffer>,
 ) {
   const width = grid.columns * pixelsPerCell;
   const height = grid.rows * pixelsPerCell;
-  const pixels = new Uint8ClampedArray(width * height * 4);
+  const pixels = buffer ?? new Uint8ClampedArray(width * height * 4);
   for (const cell of grid.cells) {
     const [column, row] = cell;
     const samples = corners(cell, values);

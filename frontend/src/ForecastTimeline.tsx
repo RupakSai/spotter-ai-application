@@ -26,6 +26,7 @@ interface Props {
   hour: number;
   layer: WeatherLayer;
   visible: boolean;
+  expired?: boolean;
   zone: string;
   onHour: (hour: number) => void;
   onLayer: (layer: WeatherLayer) => void;
@@ -37,6 +38,7 @@ export function ForecastTimeline({
   hour,
   layer,
   visible,
+  expired,
   zone,
   onHour,
   onLayer,
@@ -55,8 +57,9 @@ export function ForecastTimeline({
         <div>
           <h2 id={labelId}>Forecast timeline</h2>
           <p>
-            Map weather at the selected time. Route risk uses checkpoint
-            arrivals.
+            {expired
+              ? "Forecast expired. Analyze the trip for an updated forecast."
+              : "Map weather at the selected time. Route risk uses checkpoint arrivals."}
           </p>
         </div>
         <button

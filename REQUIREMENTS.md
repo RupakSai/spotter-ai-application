@@ -44,3 +44,4 @@ Wind at 55 mph or higher is No Travel at any load. At 45–54 mph, load **over**
 - [ ] Complete provider licensing, hosted quota and production controls before public delivery.
 
 - [x] Phase 4 verifies keyboard autocomplete, departure conversion at the origin, route and checkpoint selection, and five responsive layouts with deterministic data.
+- [x] Phase 6 verifies the functional requirements against the running application and offline provider fixtures. The 10, 25 and 50-mile intervals also run through the API on a long trip. Browser checks cover touch, 320 px reflow, offline interruption, refresh, keyboard access and forecast updates.

@@ -88,6 +88,21 @@ def test_no_travel_is_definitive_even_when_a_measurement_is_missing():
     assert "missing" in views.risk_explanation(result)
 
 
+@pytest.mark.parametrize("no_travel_at_origin", [True, False])
+def test_known_no_travel_counts_the_final_or_initial_partial_segment(no_travel_at_origin):
+    no_travel = views.WeatherValues(Fraction(55), None, ZERO)
+    unknown = views.WeatherValues()
+    observations = (no_travel, unknown) if no_travel_at_origin else (unknown, no_travel)
+    results = [
+        views.CheckpointWeather(value, views.classify_risk(value, LOAD), "weather_partial")
+        for value in observations
+    ]
+    totals, segments = views.weather_mileage([{"distanceM": 0}, {"distanceM": 875.125}], results)
+    assert totals[Risk.NO_TRAVEL] == 875_125
+    assert totals[None] == 0
+    assert segments[0]["risk"] == "no_travel"
+
+
 def test_mileage_uses_each_actual_interval_and_both_endpoints():
     weather = [
         measurements(wind="45"),

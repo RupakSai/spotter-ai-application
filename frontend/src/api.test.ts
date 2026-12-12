@@ -1,10 +1,38 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ApiError, analyzeTrip, checkHealth, suggest } from "./api";
+import {
+  ApiError,
+  analyzeTrip,
+  checkHealth,
+  resolveOrigin,
+  suggest,
+} from "./api";
 import { fixtureAnalysis } from "./test/fixtures";
 
 afterEach(() => {
   document.cookie = "csrftoken=; Max-Age=0";
   vi.unstubAllGlobals();
+});
+
+it("rejects malformed suggestions and location coordinates before they reach the planner", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ suggestions: {} }))
+    .mockResolvedValueOnce(Response.json({ suggestions: [null] }))
+    .mockResolvedValueOnce(
+      Response.json({ id: "a", label: "Place", coordinates: ["32", 40] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ id: "a", label: "Place", coordinates: [32, 140] }),
+    )
+    .mockResolvedValueOnce(Response.json({ id: "a", label: "Place" }));
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  await expect(suggest("Place", signal)).rejects.toThrow("invalid response");
+  await expect(suggest("Place", signal)).rejects.toThrow("invalid response");
+  for (let i = 0; i < 3; i++)
+    await expect(resolveOrigin("Place", undefined, signal)).rejects.toThrow(
+      "invalid response",
+    );
 });
 
 it("attaches the same-origin CSRF token only to the trip submission", async () => {

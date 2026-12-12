@@ -11,19 +11,26 @@ interface RasterProbe {
   updates: number;
   signature: number;
   inputAt: number | null;
-  timings: number[];
+  timings: { total: number; untilFrame: number; frameToWrite: number }[];
+  frameAt: number | null;
 }
 
 type ObservedWindow = Window & { routecastRaster?: RasterProbe };
 
-async function observeCanvas(page: Page, width: number, height: number) {
+async function observeCanvas(
+  page: Page,
+  width: number,
+  height: number,
+  measure = false,
+) {
   await page.addInitScript(
-    ({ width, height }) => {
+    ({ width, height, measure }) => {
       const probe: RasterProbe = {
         updates: 0,
         signature: 0,
         inputAt: null,
         timings: [],
+        frameAt: null,
       };
       (window as ObservedWindow).routecastRaster = probe;
       document.addEventListener(
@@ -32,8 +39,13 @@ async function observeCanvas(page: Page, width: number, height: number) {
           if (
             event.target instanceof HTMLInputElement &&
             event.target.type === "range"
-          )
+          ) {
             probe.inputAt = performance.now();
+            if (measure)
+              requestAnimationFrame(() => {
+                probe.frameAt = performance.now();
+              });
+          }
         },
         true,
       );
@@ -44,18 +56,26 @@ async function observeCanvas(page: Page, width: number, height: number) {
         y: number,
         ...dirty: [] | [number, number, number, number]
       ) {
+        Reflect.apply(write, this, [data, x, y, ...dirty]);
         if (data.width === width && data.height === height) {
           probe.updates++;
-          probe.signature = data.data.reduce((sum, value) => sum + value, 0);
+          if (!measure)
+            probe.signature = data.data.reduce((sum, value) => sum + value, 0);
           if (probe.inputAt !== null) {
-            probe.timings.push(performance.now() - probe.inputAt);
+            const writtenAt = performance.now();
+            const frameAt = probe.frameAt ?? writtenAt;
+            probe.timings.push({
+              total: writtenAt - probe.inputAt,
+              untilFrame: frameAt - probe.inputAt,
+              frameToWrite: writtenAt - frameAt,
+            });
             probe.inputAt = null;
+            probe.frameAt = null;
           }
         }
-        Reflect.apply(write, this, [data, x, y, ...dirty]);
       };
     },
-    { width, height },
+    { width, height, measure },
   );
 }
 
@@ -157,13 +177,24 @@ for (const long of [false, true]) {
       page,
       grid.columns * pixelsPerCell,
       grid.rows * pixelsPerCell,
+      true,
     );
     await mockTrip(page, trip);
+    const startedAt = performance.now();
     await enterTrip(page);
+    const startToForm = await page.evaluate(() => {
+      const [entry] = performance.getEntriesByType(
+        "navigation",
+      ) as PerformanceNavigationTiming[];
+      return entry?.domContentLoadedEventEnd ?? 0;
+    });
+    const fixtureEntryMs = performance.now() - startedAt;
+    const tripStartedAt = performance.now();
     await page.getByRole("button", { name: "Analyze routes" }).click();
     await waitForRaster(page);
+    const firstRasterMs = performance.now() - tripStartedAt;
     const slider = page.getByRole("slider", { name: "Forecast hour" });
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 31; i++) {
       await slider.press(i % 2 ? "Home" : "End");
       await expect
         .poll(() =>
@@ -172,14 +203,38 @@ for (const long of [false, true]) {
           ),
         )
         .toBe(i + 1);
+      if (i === 0)
+        await page.evaluate(
+          () =>
+            new Promise<void>((resolve) =>
+              requestIdleCallback(() => resolve(), { timeout: 1000 }),
+            ),
+        );
     }
     const timings = await page.evaluate(
       () => (window as ObservedWindow).routecastRaster!.timings,
     );
-    const sorted = timings.sort((a, b) => a - b);
-    const median = (sorted[3]! + sorted[4]!) / 2;
+    const [first, ...warm] = timings;
+    const stats = (samples: number[]) => {
+      const sorted = samples.sort((a, b) => a - b);
+      return [(sorted[14]! + sorted[15]!) / 2, sorted[28]!, sorted[29]!].map(
+        (value) => Number(value.toFixed(1)),
+      );
+    };
     console.log(
-      `Forecast fixture ${long ? 701 : 247} mi, ${grid.cells.length} cells: ${median.toFixed(1)} ms median, ${sorted[7]!.toFixed(1)} ms max from keydown to raster write (8 changes).`,
+      JSON.stringify({
+        fixtureMiles: long ? 701 : 247,
+        cells: grid.cells.length,
+        domContentLoadedMs: Math.round(startToForm),
+        fixtureEntryMs: Math.round(fixtureEntryMs),
+        analyzeToFirstRasterMs: Math.round(firstRasterMs),
+        first,
+        warmMedianP95MaxMs: stats(warm.map((sample) => sample.total)),
+        frameWaitMedianP95MaxMs: stats(warm.map((sample) => sample.untilFrame)),
+        frameToWriteMedianP95MaxMs: stats(
+          warm.map((sample) => sample.frameToWrite),
+        ),
+      }),
     );
   });
 }

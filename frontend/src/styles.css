@@ -391,7 +391,8 @@ input[aria-invalid="true"],
   color: var(--muted);
 }
 .risk-legend i,
-.risk-mileage i {
+.risk-mileage i,
+.checkpoint-risk i {
   display: inline-block;
   flex: none;
   width: 7px;
@@ -521,6 +522,9 @@ input[aria-invalid="true"],
   line-height: 1.45;
 }
 .checkpoint-risk strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   margin-right: 4px;
 }
 

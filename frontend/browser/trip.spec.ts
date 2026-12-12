@@ -64,6 +64,65 @@ test("explains all-ineligible results and fewer alternatives", async ({
   await expect(page.getByRole("button", { name: /Route 3/ })).toHaveCount(0);
 });
 
+test("recovers from a network interruption and refresh resets the in-memory trip", async ({
+  page,
+}) => {
+  await mockTrip(page, forecastTrip());
+  await page.route(
+    "**/api/routes/analyze/",
+    (route) => route.abort("internetdisconnected"),
+    { times: 1 },
+  );
+  await enterTrip(page);
+  await page.getByRole("button", { name: "Analyze routes" }).click();
+  await expect(page.getByRole("alert")).toHaveText(/could not be reached/);
+  await page.getByRole("button", { name: "Retry analysis" }).click();
+  await expect(
+    page.getByText("Recommended route", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("slider", { name: "Forecast hour" }).press("End");
+  await page.reload();
+  await expect(page.getByText("No routes to compare")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Origin" })).toHaveValue("");
+  await expect(page.getByRole("slider")).toHaveCount(0);
+});
+
+test("works with touch and reflows at the 320 CSS-pixel zoom equivalent", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 720 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    const page = await context.newPage();
+    await mockTrip(page, forecastTrip());
+    await enterTrip(page);
+    await page.getByRole("button", { name: "Analyze routes" }).tap();
+    await page.getByRole("button", { name: "Next forecast hour" }).tap();
+    await expect(page.getByRole("slider")).toHaveValue("1");
+    await page.getByRole("button", { name: /Route 3/ }).tap();
+    await page
+      .getByRole("combobox", { name: "Inspect checkpoint" })
+      .selectOption("2");
+    await expect(
+      page.getByRole("heading", { name: "Checkpoint 3" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const audit = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa"])
+      .analyze();
+    expect(audit.violations).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const [width, height] of [
   [1920, 1080],
   [1440, 900],

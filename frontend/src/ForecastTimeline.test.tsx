@@ -57,3 +57,25 @@ it("separates selected forecast time and visual layer from trip risk", () => {
   );
   expect(onHour).toHaveBeenCalledWith(47);
 });
+
+it("labels an expired forecast and distinguishes missing data from valid zero precipitation", () => {
+  const corridor = corridorFixture();
+  corridor.frames[0]!.snow = Array(corridor.siteCount).fill(null);
+  corridor.frames[1]!.snow = Array(corridor.siteCount).fill(0);
+  const props = {
+    corridor,
+    layer: "snow" as const,
+    visible: true,
+    expired: true,
+    zone: "America/Chicago",
+    onHour: vi.fn(),
+    onLayer: vi.fn(),
+    onToggle: vi.fn(),
+  };
+  const view = render(<ForecastTimeline {...props} hour={0} />);
+  expect(screen.getByText(/Forecast expired/)).toBeTruthy();
+  expect(screen.getByText("No forecast coverage")).toBeTruthy();
+  view.rerender(<ForecastTimeline {...props} hour={1} />);
+  expect(screen.queryByText("No forecast coverage")).toBeNull();
+  expect(screen.queryByText("Partial coverage")).toBeNull();
+});

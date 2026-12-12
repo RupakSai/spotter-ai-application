@@ -91,6 +91,16 @@ export class ApiError extends Error {
   }
 }
 
+function validSuggestion(value: unknown): value is Suggestion {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<Suggestion>;
+  return typeof item.id === "string" && typeof item.label === "string";
+}
+
+function invalidResponse() {
+  return new ApiError("The trip service returned an invalid response.");
+}
+
 async function request<T>(
   url: string,
   signal: AbortSignal,
@@ -116,11 +126,12 @@ async function request<T>(
         : "The trip service could not complete the request.",
       error?.code,
       error?.fields,
-      error?.suggestions,
+      Array.isArray(error?.suggestions)
+        ? error.suggestions.filter(validSuggestion)
+        : [],
     );
   }
-  if (!body || typeof body !== "object")
-    throw new ApiError("The trip service returned an invalid response.");
+  if (!body || typeof body !== "object") throw invalidResponse();
   return body as T;
 }
 
@@ -129,19 +140,39 @@ export async function suggest(value: string, signal: AbortSignal) {
     "/api/geocoding/suggestions/?" + new URLSearchParams({ q: value }),
     signal,
   );
+  if (
+    !Array.isArray(response.suggestions) ||
+    !response.suggestions.every(validSuggestion)
+  )
+    throw invalidResponse();
   return response.suggestions;
 }
 
-export function resolveOrigin(
+export async function resolveOrigin(
   value: string,
   id: string | undefined,
   signal: AbortSignal,
 ) {
-  return request<Location>(
+  const location = await request<Location>(
     "/api/geocoding/location/?" +
       new URLSearchParams(id ? { id } : { q: value }),
     signal,
   );
+  if (
+    !validSuggestion(location) ||
+    !Array.isArray(location.coordinates) ||
+    location.coordinates.length !== 2
+  )
+    throw invalidResponse();
+  const [long, lat] = location.coordinates;
+  if (
+    !Number.isFinite(long) ||
+    !Number.isFinite(lat) ||
+    Math.abs(long) > 180 ||
+    Math.abs(lat) > 90
+  )
+    throw invalidResponse();
+  return location;
 }
 
 export function checkHealth(signal: AbortSignal) {
@@ -161,7 +192,17 @@ export async function analyzeTrip(
   if (
     !Array.isArray(result.routes) ||
     !result.routes.length ||
-    !result.recommendation
+    !Array.isArray(result.warnings) ||
+    typeof result.recommendation?.explanation !== "string" ||
+    !result.routes.every(
+      (route) =>
+        Array.isArray(route?.geometry?.coordinates) &&
+        Array.isArray(route.checkpoints) &&
+        Array.isArray(route.riskSegments) &&
+        Array.isArray(route.notices) &&
+        Array.isArray(route.eligibility?.reasons) &&
+        route.riskSummary?.milesByRisk,
+    )
   ) {
     throw new ApiError("The route comparison returned an invalid response.");
   }

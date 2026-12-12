@@ -143,6 +143,7 @@ interface Props {
   routeId: string | null;
   checkpoint: number | null;
   timeZone?: string;
+  forecastExpired: boolean;
   pending: boolean;
   onSelect: (id: string, checkpoint?: number) => void;
   children?: ReactNode;
@@ -153,6 +154,7 @@ export function RouteMap({
   routeId,
   checkpoint,
   timeZone,
+  forecastExpired,
   pending,
   onSelect,
   children,
@@ -169,6 +171,7 @@ export function RouteMap({
   const [weatherLayer, setWeatherLayer] = useState<WeatherLayer>("wind");
   const [overlayVisible, setOverlayVisible] = useState(true);
   const corridor = analysis?.corridor ?? null;
+  if (frame && frame.corridor !== corridor) setFrame(undefined);
   const hour = frame && frame.corridor === corridor ? frame.hour : 0;
   const [notice, setNotice] = useState(
     __MAPTILER_BROWSER_KEY__ ? "" : "Basemap key unavailable",
@@ -364,6 +367,7 @@ export function RouteMap({
           layer={weatherLayer}
           visible={overlayVisible}
           zone={timeZone ?? "UTC"}
+          expired={forecastExpired}
           onHour={(next) => setFrame({ corridor, hour: next })}
           onLayer={setWeatherLayer}
           onToggle={() => setOverlayVisible((value) => !value)}

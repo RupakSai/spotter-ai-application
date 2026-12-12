@@ -1772,11 +1772,12 @@ def weather_mileage(
             strict=True,
         )
     ):
+        first_risk, second_risk = first.assessment.risk, second.assessment.risk
         risk = None
-        if first.issue is None and second.issue is None:
-            first_risk, second_risk = first.assessment.risk, second.assessment.risk
-            if first_risk is not None and second_risk is not None:
-                risk = max(first_risk, second_risk)
+        if Risk.NO_TRAVEL in (first_risk, second_risk):
+            risk = Risk.NO_TRAVEL
+        elif first_risk is not None and second_risk is not None:
+            risk = max(first_risk, second_risk)
         totals[risk] += end - start
         segments.append(
             {

@@ -10,8 +10,16 @@ import { App } from "./App";
 import { destination, fixtureAnalysis, origin } from "./test/fixtures";
 
 vi.mock("./RouteMap", () => ({
-  RouteMap: ({ children }: { children: React.ReactNode }) => (
-    <section aria-label="Interactive route map">{children}</section>
+  RouteMap: ({
+    children,
+    timeZone,
+  }: {
+    children: React.ReactNode;
+    timeZone?: string;
+  }) => (
+    <section aria-label="Interactive route map" data-time-zone={timeZone}>
+      {children}
+    </section>
   ),
 }));
 
@@ -224,4 +232,56 @@ it("handles a failed origin lookup without interpreting the time in the browser 
   expect(
     screen.getByText("Departure uses the origin’s time zone"),
   ).toBeTruthy();
+});
+
+it("keeps the displayed trip's time zone after the origin is edited", async () => {
+  vi.stubGlobal("fetch", mockRequests());
+  render(<App />);
+  await fillLocations();
+  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  await screen.findByText("Recommended route", { exact: true });
+  fireEvent.change(screen.getByRole("combobox", { name: "Origin" }), {
+    target: { value: "Denver" },
+  });
+  expect(
+    screen.getByRole("region", { name: "Interactive route map" }).dataset
+      .timeZone,
+  ).toBe("America/New_York");
+});
+
+it("marks expired advice unavailable on arrival and allows a new analysis", async () => {
+  const expired = {
+    ...fixtureAnalysis(),
+    expiresAt: new Date(Date.now() - 1000).toISOString(),
+  };
+  const analyze = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(expired))
+    .mockResolvedValueOnce(Response.json(fixtureAnalysis()));
+  vi.stubGlobal("fetch", mockRequests(analyze));
+  render(<App />);
+  await fillLocations();
+  const button = screen.getByRole("button", { name: "Analyze routes" });
+  fireEvent.click(button);
+  await screen.findByText("Trip forecast expired");
+  expect(screen.queryByText("Recommended route", { exact: true })).toBeNull();
+  fireEvent.click(button);
+  await screen.findByText("Recommended route", { exact: true });
+});
+
+it("withdraws a recommendation when the displayed forecast expires", async () => {
+  vi.stubGlobal(
+    "fetch",
+    mockRequests(async () =>
+      Response.json({
+        ...fixtureAnalysis(),
+        expiresAt: new Date(Date.now() + 600).toISOString(),
+      }),
+    ),
+  );
+  render(<App />);
+  await fillLocations();
+  fireEvent.click(screen.getByRole("button", { name: "Analyze routes" }));
+  await screen.findByText("Recommended route", { exact: true });
+  await screen.findByText("Trip forecast expired", {}, { timeout: 2500 });
 });
