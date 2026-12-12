@@ -1,5 +1,4 @@
 Django>=5.2,<5.3
-djangorestframework>=3.17,<4
 flexpolyline==0.1.0
 httpx>=0.28,<1
 pyproj>=3.7,<4

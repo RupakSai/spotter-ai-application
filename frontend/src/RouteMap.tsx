@@ -144,6 +144,7 @@ interface Props {
   checkpoint: number | null;
   timeZone?: string;
   forecastExpired: boolean;
+  recommendedRouteId?: string | null;
   pending: boolean;
   onSelect: (id: string, checkpoint?: number) => void;
   children?: ReactNode;
@@ -155,6 +156,7 @@ export function RouteMap({
   checkpoint,
   timeZone,
   forecastExpired,
+  recommendedRouteId,
   pending,
   onSelect,
   children,
@@ -176,6 +178,7 @@ export function RouteMap({
   const [notice, setNotice] = useState(
     __MAPTILER_BROWSER_KEY__ ? "" : "Basemap key unavailable",
   );
+  const [logoUnavailable, setLogoUnavailable] = useState(false);
   const features = useMemo(
     () => routeFeatures(analysis?.routes ?? []),
     [analysis],
@@ -309,9 +312,9 @@ export function RouteMap({
     instance.setFilter("recommended-outline", [
       "==",
       "route",
-      analysis?.recommendation.routeId ?? "",
+      recommendedRouteId ?? "",
     ]);
-  }, [ready, routeId, checkpoint, analysis]);
+  }, [ready, routeId, checkpoint, recommendedRouteId]);
 
   useForecastOverlay(map, ready, corridor, weatherLayer, hour, overlayVisible);
 
@@ -353,10 +356,15 @@ export function RouteMap({
           href="https://www.maptiler.com/"
           aria-label="MapTiler"
         >
-          <img
-            src="https://api.maptiler.com/resources/logo.svg"
-            alt="MapTiler"
-          />
+          {logoUnavailable ? (
+            <span>MapTiler</span>
+          ) : (
+            <img
+              src="https://api.maptiler.com/resources/logo.svg"
+              alt=""
+              onError={() => setLogoUnavailable(true)}
+            />
+          )}
         </a>
       )}
       {children}

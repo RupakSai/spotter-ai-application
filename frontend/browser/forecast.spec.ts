@@ -107,7 +107,18 @@ test("changes layer and hour in WebGL without fetching again or changing recomme
     });
   });
   await mockTrip(page, trip);
+  const documentResponse = page.waitForResponse((response) =>
+    response.request().isNavigationRequest(),
+  );
   await enterTrip(page);
+  if (process.env.ROUTECAST_PREVIEW === "1") {
+    const headers = (await documentResponse).headers();
+    expect(headers["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(headers["x-frame-options"]).toBe("DENY");
+    expect(headers["x-content-type-options"]).toBe("nosniff");
+  }
   const requests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -123,6 +134,9 @@ test("changes layer and hour in WebGL without fetching again or changing recomme
   );
   await expect(titles).toBeVisible();
   await waitForRaster(page);
+  await expect(
+    page.getByRole("link", { name: "MapTiler", exact: true }),
+  ).toHaveText("MapTiler");
   const count = requests.length;
   const initial = await page.evaluate(
     () => (window as ObservedWindow).routecastRaster!.signature,

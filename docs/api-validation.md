@@ -72,3 +72,7 @@ One local Open-Meteo request for a public US coordinate confirmed the shape of t
 ## Phase 4 HERE permission update
 
 On December 12, 2026, the project owner confirmed that HERE permits the intended assessment use case. Permission is settled for that scope. Additional live calls remain disabled until the account's burst and sustained limits, monthly allowance, overage policy, and alternative-route metering are verified. Public documentation and the existing data-plane key do not establish those account-specific values. A Chrome smoke test ran the production React build against Django with offline HERE and Open-Meteo fixtures. It verified suggestions, origin time zone, CSRF, route analysis and 49 forecast frames. A separate visual check used the live MapTiler basemap.
+
+## Phases 6 and 7 account gate
+
+An administrator needs to open the HERE organization’s Billing & Usage or Usage Manager, select the subscription and the app ID associated with the existing key, and provide the current burst and sustained service quotas, monthly allowance and remaining units, and the overage rate and hard-cap behaviour. Confirm the billable unit count for one truck routing request requesting a primary route and two alternatives. An alert alone does not stop overage charges. A redacted summary is sufficient. The public documentation and data-plane key cannot establish these details. Phase 6 and 7 verification used offline provider fixtures. [HERE Cost Management](https://docs.here.com/usage/docs/get-started)

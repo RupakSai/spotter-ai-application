@@ -1,9 +1,12 @@
 import gzip
 import json
 import logging
+import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -558,3 +561,74 @@ def test_location_details_geocode_typed_origin(client, offline):
     response = client.get("/api/geocoding/location/", {"q": "Example City"})
     assert response.status_code == 200
     assert response.json()["coordinates"] == list(BEND[0])
+
+
+@pytest.mark.parametrize("fetch_site", ["cross-site", "same-site"])
+def test_third_party_browser_requests_do_not_consume_provider_quota(client, offline, fetch_site):
+    for path in (SUGGESTIONS + "?q=Example", "/api/geocoding/location/?id=example"):
+        response = client.get(path, HTTP_SEC_FETCH_SITE=fetch_site)
+        error(response, 403, "cross_origin_request")
+        assert "Access-Control-Allow-Origin" not in response.headers
+    assert not offline.calls
+
+
+def test_same_origin_browser_requests_retain_autocomplete(client, offline):
+    upstream = provider(offline, "autocomplete", {"items": []})
+    assert (
+        client.get(SUGGESTIONS + "?q=Example", HTTP_SEC_FETCH_SITE="same-origin").status_code == 200
+    )
+    assert upstream.call_count == 1
+
+
+def test_here_429_uses_shared_cooldown_across_operations(client, offline):
+    upstream = provider(offline, "autocomplete", {}, status=429, headers={"Retry-After": "15"})
+    error(client.get(SUGGESTIONS + "?q=Example"), 503, "provider_rate_limited")
+    response = client.get("/api/geocoding/location/?id=example")
+    error(response, 503, "provider_rate_limited")
+    assert response.headers["Retry-After"] == "15"
+    assert upstream.call_count == 1
+    assert len(offline.calls) == 1
+
+
+def test_routing_alternatives_reserve_the_configured_weight_before_provider_call(
+    client, offline, settings, attributes
+):
+    settings.HERE_QUOTAS = {"month": "4"}
+    settings.HERE_ROUTE_REQUEST_UNITS = "3"
+    geocoding = geocode_pair(offline)
+    error(post(client, attributes), 503, "provider_budget_exhausted")
+    assert geocoding.call_count == 2
+    assert len(offline.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("when", "key"),
+    [
+        (datetime(2028, 2, 29, 23, 59, 59, tzinfo=UTC), "2028-02"),
+        (datetime(2030, 12, 31, 23, 59, 59, tzinfo=UTC), "2030-12"),
+    ],
+)
+def test_monthly_quota_resets_at_the_utc_calendar_boundary(when, key):
+    assert views.quota_window("month", when.timestamp()) == (key, 1)
+    next_key, _ = views.quota_window("month", when.timestamp() + 1)
+    assert next_key != key
+
+
+@pytest.mark.skipif(
+    os.environ.get("ROUTECAST_TEST_REDIS") != "1", reason="requires loopback TLS Redis"
+)
+def test_tls_redis_limits_weighted_concurrent_requests_across_connections(settings):
+    location = urlsplit(settings.CACHES["here_limits"]["LOCATION"])
+    assert location.scheme == "rediss" and location.hostname in {"localhost", "127.0.0.1"}
+    bucket = f"redis-audit:{uuid4().hex}"
+
+    def attempt(_):
+        try:
+            views.consume_quota(bucket, 60, 12, status=503, units=3)
+        except views.ApiProblem as problem:
+            assert problem.code == "provider_budget_exhausted"
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        assert sum(pool.map(attempt, range(24))) == 4

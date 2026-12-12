@@ -285,3 +285,13 @@ it("withdraws a recommendation when the displayed forecast expires", async () =>
   await screen.findByText("Recommended route", { exact: true });
   await screen.findByText("Trip forecast expired", {}, { timeout: 2500 });
 });
+
+it("keeps the planner available when the service health request fails", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new Error("network failure")),
+  );
+  render(<App />);
+  await screen.findByText("Service unavailable");
+  expect(screen.getByRole("combobox", { name: "Origin" })).toBeTruthy();
+});

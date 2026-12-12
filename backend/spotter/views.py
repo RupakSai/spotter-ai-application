@@ -25,9 +25,6 @@ from django.views.decorators.csrf import ensure_csrf_cookie
 from pyproj import Geod, Transformer
 from pyproj.exceptions import ProjError
 from redis.exceptions import RedisError
-from rest_framework.decorators import api_view
-from rest_framework.request import Request
-from rest_framework.response import Response
 from shapely import box, prepare
 from shapely.errors import GEOSException
 from shapely.geometry import LineString, MultiPolygon, Polygon
@@ -82,6 +79,14 @@ POLYLINE_FORMAT = re.compile(r"(?:[g-z0-9_-]{0,12}[A-Za-f]){6,}+")
 THROTTLED = "The routing service is busy. Try again shortly."
 PROVIDER_UNAVAILABLE = "The location and routing service is temporarily unavailable."
 INVALID_PROVIDER = "The location and routing service returned an invalid response."
+CACHE_ERRORS = (OSError, ValueError, TypeError, RedisError)
+PROVIDER_PATHS = frozenset(
+    {
+        "/api/geocoding/suggestions/",
+        "/api/geocoding/location/",
+        "/api/routes/analyze/",
+    }
+)
 
 
 class ApiProblem(Exception):
@@ -153,6 +158,18 @@ def routing_request_limits(
     get_response: Callable[[HttpRequest], HttpResponse],
 ) -> Callable[[HttpRequest], HttpResponse]:
     def bounded(request: HttpRequest) -> HttpResponse:
+        if request.path_info.startswith("/api/"):
+            request.get_host()
+        if request.path_info in PROVIDER_PATHS and request.headers.get("Sec-Fetch-Site") in {
+            "same-site",
+            "cross-site",
+        }:
+            return problem_response(
+                ApiProblem(
+                    403, "cross_origin_request", "Use the trip planner from its own origin."
+                ),
+                uuid4().hex,
+            )
         if request.path_info == "/api/routes/analyze/" and request.method == "POST":
             try:
                 if not request.content_type and not request.body:
@@ -176,9 +193,16 @@ def routing_request_limits(
     return bounded
 
 
-@api_view(["GET", "HEAD"])
-def health(request: Request) -> Response:
-    return Response({"status": "ok"}, headers={"Cache-Control": "no-store"})
+def health(request: HttpRequest) -> JsonResponse:
+    request_id = uuid4().hex
+    if request.method not in {"GET", "HEAD"}:
+        return problem_response(
+            ApiProblem(
+                405, "method_not_allowed", "Use GET or HEAD for this endpoint.", allow="GET, HEAD"
+            ),
+            request_id,
+        )
+    return api_json({"status": "ok"}, request_id)
 
 
 @ensure_csrf_cookie
@@ -395,20 +419,36 @@ def limit_request(request: HttpRequest, operation: str, limit: int) -> None:
     consume_quota(f"{operation}:{identity}", 60, limit, status=429)
 
 
-def consume_quota(bucket: str, period: int, limit: int, *, status: int, units: int = 1) -> None:
-    window, elapsed = divmod(time.time(), period)
-    key = f"{bucket}:{period}:{int(window)}"
+type QuotaPeriod = int | Literal["month"]
+
+
+def quota_window(period: QuotaPeriod, timestamp: float) -> tuple[str, int]:
+    if period == "month":
+        now = datetime.fromtimestamp(timestamp, UTC)
+        next_month = (
+            now.replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=32)
+        ).replace(day=1)
+        return now.strftime("%Y-%m"), math.ceil(next_month.timestamp() - timestamp)
+    window, elapsed = divmod(timestamp, period)
+    return str(int(window)), math.ceil(period - elapsed)
+
+
+def consume_quota(
+    bucket: str, period: QuotaPeriod, limit: int, *, status: int, units: int = 1
+) -> None:
+    window, remaining = quota_window(period, time.time())
+    key = f"{bucket}:{period}:{window}"
     try:
         cache = caches["here_limits"]
         if units <= limit:
-            if cache.add(key, units, timeout=period + 1):
+            if cache.add(key, units, timeout=remaining + 1):
                 return
             if cache.incr(key, units) <= limit:
                 return
-    except (OSError, ValueError, TypeError, RedisError):
+    except CACHE_ERRORS:
         raise ApiProblem(503, "rate_limit_unavailable", THROTTLED) from None
     code = "rate_limited" if status == 429 else "provider_budget_exhausted"
-    raise ApiProblem(status, code, THROTTLED, retry_after=math.ceil(period - elapsed))
+    raise ApiProblem(status, code, THROTTLED, retry_after=remaining)
 
 
 # HERE adapter. Upstream payloads and credentials stay inside this boundary.
@@ -420,11 +460,15 @@ class HereClient:
             raise ApiProblem(503, "provider_not_configured", PROVIDER_UNAVAILABLE)
         if not settings.DEBUG and not quota_store_is_shared():
             raise ApiProblem(503, "provider_not_configured", PROVIDER_UNAVAILABLE)
-        self.quotas: dict[int, int] = {}
+        self.quotas: dict[QuotaPeriod, int] = {}
         for period, quota in settings.HERE_QUOTAS.items():
             if not isinstance(quota, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", quota):
                 raise ApiProblem(503, "provider_not_configured", PROVIDER_UNAVAILABLE)
             self.quotas[period] = int(quota)
+        weight = settings.HERE_ROUTE_REQUEST_UNITS
+        if not isinstance(weight, str) or not re.fullmatch(r"[1-9][0-9]{0,8}", weight):
+            raise ApiProblem(503, "provider_not_configured", PROVIDER_UNAVAILABLE)
+        self.route_request_units = int(weight)
         self.deadline = time.monotonic() + 10
         self.client = httpx.Client(
             follow_redirects=False,
@@ -477,13 +521,28 @@ class HereClient:
         return object_value(result)
 
     def get(self, endpoint: Endpoint, params: dict[str, str | int]) -> dict | None:
+        cache = caches["here_limits"]
+        units = self.route_request_units if endpoint == "routing" else 1
         for attempt in range(2):
             if self.deadline <= time.monotonic():
                 break
+            try:
+                cooldown = cache.get("here:cooldown")
+            except CACHE_ERRORS:
+                raise ApiProblem(503, "rate_limit_unavailable", THROTTLED) from None
+            if cooldown:
+                raise ApiProblem(503, "provider_rate_limited", THROTTLED, retry_after=cooldown)
             for period, limit in self.quotas.items():
-                consume_quota("provider", period, limit, status=503)
+                consume_quota("provider", period, limit, status=503, units=units)
             try:
                 return self.read(endpoint, params)
+            except ApiProblem as problem:
+                if problem.code == "provider_rate_limited" and problem.retry_after is not None:
+                    try:
+                        cache.set("here:cooldown", problem.retry_after, timeout=problem.retry_after)
+                    except CACHE_ERRORS:
+                        pass
+                raise
             except httpx.ConnectTimeout:
                 if attempt:
                     break
@@ -1155,7 +1214,6 @@ MAX_WEATHER_POINTS = 300
 WEATHER_VARIABLES = "wind_speed_10m,rain,showers,snowfall"
 WEATHER_BASE_URL = "https://api.open-meteo.com/v1"
 WEATHER_UNITS = {"wind_speed_10m": "km/h", "rain": "mm", "showers": "mm", "snowfall": "cm"}
-WEATHER_CACHE_ERRORS = (OSError, ValueError, TypeError, RedisError)
 type ForecastPoint = tuple[float, float]
 
 
@@ -1244,7 +1302,7 @@ def cache_forecasts(
     keys = {point: weather_key(point) for point in points}
     try:
         records = cache.get_many(keys.values())
-    except WEATHER_CACHE_ERRORS:
+    except CACHE_ERRORS:
         return {}
     now = datetime.now(UTC)
     return {
@@ -1264,7 +1322,7 @@ def claim_forecast(point: ForecastPoint, window: HourWindow) -> bool:
             1,
             timeout=15,
         )
-    except WEATHER_CACHE_ERRORS:
+    except CACHE_ERRORS:
         # Cache misses cost extra quota, but valid uncached forecasts still work.
         return True
 
@@ -1277,7 +1335,7 @@ def save_forecasts(batch: ForecastBatch) -> None:
             {weather_key(point): series for point, series in batch.series.items()},
             timeout=FORECAST_TTL_S,
         )
-    except WEATHER_CACHE_ERRORS:
+    except CACHE_ERRORS:
         return
 
 
@@ -1355,7 +1413,7 @@ class OpenMeteo:
                 if problem.retry_after and problem.code == "weather_rate_limited":
                     try:
                         quota_cache.set("open-meteo:cooldown", 1, timeout=problem.retry_after)
-                    except WEATHER_CACHE_ERRORS:
+                    except CACHE_ERRORS:
                         pass
                 code = (
                     "weather_quota_limited"
@@ -1365,7 +1423,7 @@ class OpenMeteo:
                 return failed_forecasts(points, code)
             except ProviderDataError:
                 return failed_forecasts(points, "weather_invalid_response")
-            except (httpx.HTTPError, *WEATHER_CACHE_ERRORS):
+            except (httpx.HTTPError, *CACHE_ERRORS):
                 return failed_forecasts(points, "weather_unavailable")
         return failed_forecasts(points, "weather_timeout")
 

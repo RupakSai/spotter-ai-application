@@ -3,6 +3,13 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { loadEnv } from "vite";
 import { defineConfig } from "vitest/config";
+import deployment from "./vercel.json" with { type: "json" };
+
+const securityHeaders = Object.fromEntries(
+  deployment.headers.flatMap((entry) =>
+    entry.headers.map(({ key, value }) => [key, value]),
+  ),
+);
 
 export default defineConfig(({ mode }) => {
   const repoDirectory = fileURLToPath(new URL("../", import.meta.url));
@@ -16,30 +23,7 @@ export default defineConfig(({ mode }) => {
     cacheDir: process.env.ROUTECAST_BROWSER_TEST
       ? "node_modules/.vite-browser"
       : undefined,
-    plugins: [
-      react(),
-      tailwindcss(),
-      {
-        name: "routecast-content-policy",
-        apply: "build",
-        transformIndexHtml: {
-          order: "pre",
-          handler: () => [
-            {
-              tag: "meta",
-              attrs: {
-                "http-equiv": "Content-Security-Policy",
-                content:
-                  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
-                  "connect-src 'self' https://api.maptiler.com; img-src 'self' data: blob: https://api.maptiler.com; " +
-                  "worker-src 'self' blob:; base-uri 'none'; object-src 'none'; form-action 'self'",
-              },
-              injectTo: "head-prepend",
-            },
-          ],
-        },
-      },
-    ],
+    plugins: [react(), tailwindcss()],
     envPrefix: [],
     define: {
       __MAPTILER_BROWSER_KEY__: JSON.stringify(MAPTILER_API_KEY),
@@ -49,6 +33,7 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       proxy: { "/api/": "http://127.0.0.1:8000" },
     },
+    preview: { headers: securityHeaders },
     build: { sourcemap: false },
     test: {
       include: ["src/**/*.test.{ts,tsx}"],

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Each phase requires explicit authorization. Phases 1–6 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
+Each phase requires explicit authorization. Phases 1–7 are complete. The owner confirmed HERE usage permission. Live calls remain gated on account quotas and alternative-route metering.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
@@ -34,3 +34,7 @@ The map shows wind, rain and snow in the union of route corridors with an access
 ## Phase 6 result
 
 Chrome and Django verified the original product requirements with deterministic short and long routes. The audit fixed expired advice, time zone drift on edited trips, incomplete upstream response handling and definite No Travel interval mileage. The production build passed touch, keyboard, reflow and network-recovery checks. The [performance measurements](docs/architecture.md#corridor-and-performance) distinguish browser frame scheduling from raster work.
+
+## Phase 7 result
+
+Production response headers and cross-origin request checks protect the browser workspace and metered API. HERE reserves the configured transaction weights across second, minute, day and calendar-month budgets and shares a rate-limit cooldown. Production-equivalent loopback requests and a local TLS Redis concurrency test verified the controls. The final run passed 247 offline backend tests, one separate TLS Redis test, 29 frontend tests and 12 browser tests. Critical frontend coverage reached 96.92% statements and 90.31% branches. Backend view coverage was 95.46%. Hosting and live account checks remain in Phase 8. [Security findings](docs/security/threat-model.md#phase-7-verification)

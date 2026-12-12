@@ -462,6 +462,16 @@ input[aria-invalid="true"],
   width: 71px;
   height: auto;
 }
+.map-credit span {
+  display: inline-block;
+  padding: 3px 5px;
+  border-radius: 3px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 10px;
+  line-height: 1.2;
+  text-decoration: underline;
+}
 .checkpoint-detail {
   position: absolute;
   bottom: 36px;

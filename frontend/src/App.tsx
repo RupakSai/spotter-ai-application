@@ -449,6 +449,9 @@ export function App() {
             checkpoint={checkpointIndex}
             timeZone={snapshot?.zone}
             forecastExpired={corridorExpired}
+            recommendedRouteId={
+              forecastExpired ? null : analysis?.recommendation.routeId
+            }
             pending={pending}
             onSelect={selectRoute}
           >

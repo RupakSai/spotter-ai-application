@@ -22,7 +22,7 @@ if not DEBUG and (not ALLOWED_HOSTS or any("*" in host for host in ALLOWED_HOSTS
 
 ROOT_URLCONF = "spotter.urls"
 WSGI_APPLICATION = "spotter.wsgi.application"
-INSTALLED_APPS = ["rest_framework"]
+INSTALLED_APPS = []
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -35,12 +35,6 @@ USE_TZ = True
 TIME_ZONE = "UTC"
 APPEND_SLASH = False
 DATA_UPLOAD_MAX_MEMORY_SIZE = 16 * 1024
-
-REST_FRAMEWORK = {
-    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
-    "DEFAULT_AUTHENTICATION_CLASSES": [],
-    "UNAUTHENTICATED_USER": None,
-}
 
 SECURE_SSL_REDIRECT = not DEBUG
 SECURE_HSTS_SECONDS = 31_536_000 if not DEBUG else 0
@@ -81,7 +75,9 @@ HERE_QUOTAS = {
     1: os.environ.get("HERE_CALLS_PER_SECOND", "3" if DEBUG else ""),
     60: os.environ.get("HERE_CALLS_PER_MINUTE", "30" if DEBUG else ""),
     86_400: os.environ.get("HERE_CALLS_PER_DAY", "120" if DEBUG else ""),
+    "month": os.environ.get("HERE_CALLS_PER_MONTH", "3600" if DEBUG else ""),
 }
+HERE_ROUTE_REQUEST_UNITS = os.environ.get("HERE_ROUTE_REQUEST_UNITS", "1" if DEBUG else "")
 CACHES = {
     "default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"},
     "weather_forecasts": {
