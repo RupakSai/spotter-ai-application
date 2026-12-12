@@ -17,15 +17,15 @@ Aim for about 7 minutes 30 seconds. Record the workspace and one architecture ta
 
 **0:40–1:55 · Set up a trip**
 
-Show the planner. Type the origin and destination, select each suggestion, and point to the departure time zone. Set the departure, cargo and checkpoint interval. Click **Analyze routes** once.
+Show the planner. Type the origin and destination, select each suggestion, and point to the departure time zone. Set the departure, cargo and checkpoint interval. Click **Compare routes** once.
 
 “The origin establishes the time zone, so my browser’s local time zone doesn’t change the departure instant I send to the server. Checkpoints can be 10, 25 or 50 miles apart. Cargo weight is used by the weather rules. The truck routing service handles the road network and returns restriction notices.”
 
-Pause while the analysis loads. Identify the actual number of alternatives. Show distance, duration and arrival.
+Pause while the analysis loads. Point to the recommended route card: drive time, distance, arrival and the server’s reason. Identify the actual number of alternatives in the comparison list.
 
 **1:55–3:25 · Compare routes and inspect a checkpoint**
 
-Select an alternative, then choose a checkpoint through the map or the Inspect checkpoint control. Point to the ETA and wind, rain and snowfall. If the checkpoint has an ETA range or unavailable data, show the corresponding label.
+Select an alternative from the list or its map label, then open a stretch under **Weather to watch**, a checkpoint on the map, or one under **All checkpoints**. Step through checkpoints with the arrows in the checkpoint card. Point to the ETA and wind, rain and snowfall. If the checkpoint has an ETA range or unavailable data, show the corresponding label.
 
 “The server uses the provider’s section and span times to estimate arrivals along the route. It matches wind to the arrival instant and rain and snow to the corresponding hourly period. The forecast and the departure both use UTC internally. I can inspect a checkpoint in its own local time zone.”
 
@@ -35,13 +35,13 @@ Point to the recommendation explanation. “The server rules out routes that fai
 
 **3:25–4:30 · Explore the forecast**
 
-Select Rain, then Snow. Move the timeline to +24h and +48h. Point to the actual forecast time and the legend. Toggle the overlay and confirm the route recommendation stays put.
+Select Rain, then Snow. Move the timeline to +24h and +48h, or press play. Point to the forecast time, the legend thresholds and the **Your trip** band on the timeline. Toggle the overlay and confirm the route recommendation stays put.
 
 “The layer answers a different question. It shows conditions across the map at one selected instant. Route risk continues to use the truck’s individual checkpoint arrival times. The overlay is clipped to the trip corridor, with physical units and hatching for missing cells. Slider changes use the 49 frames already downloaded.”
 
 **4:30–5:10 · Show mobile**
 
-Use Chrome’s device toolbar. Scroll from the form to the map and comparison. Select a checkpoint and move the timeline. Show the risk labels and legend alongside the colours.
+Use Chrome’s device toolbar. The planner and results sit in a bottom sheet over the map; drag or tap its handle to resize it. Select a checkpoint and move the timeline at the top. Show the risk labels and legend alongside the colours.
 
 **5:10–6:20 · Explain the implementation**
 
