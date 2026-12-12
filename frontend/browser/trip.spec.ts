@@ -3,6 +3,49 @@ import AxeBuilder from "@axe-core/playwright";
 import { enterTrip, mockTrip } from "./fixtures";
 import { fixtureAnalysis, forecastTrip } from "../src/test/fixtures";
 
+test("an address outage keeps the mobile departure and spacing controls usable at 403 × 696", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 403, height: 696 });
+  await mockTrip(page);
+  await page.route(/\/api\/geocoding\/suggestions\//, (route) =>
+    route.fulfill({
+      status: 503,
+      headers: { "Retry-After": "120" },
+      json: { error: { code: "provider_budget_exhausted" } },
+    }),
+  );
+  await page.goto("/");
+  await page
+    .getByRole("combobox", { name: "Destination", exact: true })
+    .fill("Dallas");
+  const status = page.getByText(
+    /Address suggestions are temporarily unavailable/,
+  );
+  await expect(status).toContainText("Try again in about 2 minutes");
+  await expect(
+    page.getByRole("button", { name: "Retry destination suggestions" }),
+  ).toBeDisabled();
+  const date = page.getByLabel("Date", { exact: true });
+  const noticeBounds = await status.boundingBox();
+  const dateBounds = await date.boundingBox();
+  expect((noticeBounds?.y ?? -1) + (noticeBounds?.height ?? 0)).toBeLessThan(
+    dateBounds?.y ?? -1,
+  );
+  const interval = page.getByRole("radio", { name: "50 mi" });
+  await interval.check();
+  await expect(interval).toBeChecked();
+  const footer = await page
+    .getByRole("button", { name: "Compare routes" })
+    .boundingBox();
+  const controlBounds = await page
+    .getByText("50 mi", { exact: true })
+    .boundingBox();
+  expect((controlBounds?.y ?? 0) + (controlBounds?.height ?? 0)).toBeLessThan(
+    footer?.y ?? 0,
+  );
+});
+
 test("plans a trip by keyboard, compares real options, zooms the map and inspects a checkpoint", async ({
   page,
 }) => {

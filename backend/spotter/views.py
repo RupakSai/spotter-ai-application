@@ -4,13 +4,14 @@ import math
 import re
 import time
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import IntEnum
 from fractions import Fraction
+from threading import Lock
 from typing import Literal
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ import flexpolyline
 import httpx
 from django.conf import settings
 from django.core.cache import caches
+from django.core.cache.backends.redis import RedisCache
 from django.core.exceptions import RequestDataTooBig, TooManyFieldsSent
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.http.request import UnreadablePostError
@@ -421,6 +423,28 @@ def limit_request(request: HttpRequest, operation: str, limit: int) -> None:
 
 type QuotaPeriod = int | Literal["month"]
 
+# Check every window before charging any of them. Keep the existing counter keys
+# so a deploy or rollback leaves the current usage in place.
+RESERVE_QUOTA = """
+local units = tonumber(ARGV[1])
+local wait = 0
+local totals = {}
+for i, key in ipairs(KEYS) do
+    local total = tonumber(redis.call('GET', key) or '0') + units
+    local remaining = tonumber(ARGV[2 * i + 1])
+    totals[i] = total
+    if total > tonumber(ARGV[2 * i]) then
+        wait = math.max(wait, remaining)
+    end
+end
+if wait > 0 then return wait end
+for i, key in ipairs(KEYS) do
+    redis.call('SET', key, totals[i], 'EX', tonumber(ARGV[2 * i + 1]) + 1)
+end
+return 0
+"""
+local_quota_lock = Lock()
+
 
 def quota_window(period: QuotaPeriod, timestamp: float) -> tuple[str, int]:
     if period == "month":
@@ -436,19 +460,37 @@ def quota_window(period: QuotaPeriod, timestamp: float) -> tuple[str, int]:
 def consume_quota(
     bucket: str, period: QuotaPeriod, limit: int, *, status: int, units: int = 1
 ) -> None:
-    window, remaining = quota_window(period, time.time())
-    key = f"{bucket}:{period}:{window}"
+    reserve_quota(bucket, {period: limit}, status=status, units=units)
+
+
+def reserve_quota(
+    bucket: str, limits: Mapping[QuotaPeriod, int], *, status: int, units: int = 1
+) -> None:
+    now = time.time()
+    windows = []
+    for period, limit in limits.items():
+        window, remaining = quota_window(period, now)
+        windows.append((f"{bucket}:{period}:{window}", limit, remaining))
     try:
         cache = caches["here_limits"]
-        if units <= limit:
-            if cache.add(key, units, timeout=remaining + 1):
-                return
-            if cache.incr(key, units) <= limit:
-                return
+        if isinstance(cache, RedisCache):
+            keys = [cache.make_key(key) for key, _, _ in windows]
+            arguments = [value for _, limit, remaining in windows for value in (limit, remaining)]
+            retry_after = cache._cache.get_client(write=True).eval(
+                RESERVE_QUOTA, len(keys), *keys, units, *arguments
+            )
+        else:
+            with local_quota_lock:
+                totals = [(cache.get(key, 0) + units, limit, ttl) for key, limit, ttl in windows]
+                retry_after = max((ttl for total, limit, ttl in totals if total > limit), default=0)
+                if not retry_after:
+                    for (key, _, ttl), (total, _, _) in zip(windows, totals, strict=True):
+                        cache.set(key, total, timeout=ttl + 1)
     except CACHE_ERRORS:
         raise ApiProblem(503, "rate_limit_unavailable", THROTTLED) from None
-    code = "rate_limited" if status == 429 else "provider_budget_exhausted"
-    raise ApiProblem(status, code, THROTTLED, retry_after=remaining)
+    if retry_after:
+        code = "rate_limited" if status == 429 else "provider_budget_exhausted"
+        raise ApiProblem(status, code, THROTTLED, retry_after=retry_after)
 
 
 # HERE adapter. Upstream payloads and credentials stay inside this boundary.
@@ -532,8 +574,16 @@ class HereClient:
                 raise ApiProblem(503, "rate_limit_unavailable", THROTTLED) from None
             if cooldown:
                 raise ApiProblem(503, "provider_rate_limited", THROTTLED, retry_after=cooldown)
-            for period, limit in self.quotas.items():
-                consume_quota("provider", period, limit, status=503, units=units)
+            # Keep one quarter of the longer windows available for lookups and routing.
+            limits = (
+                {
+                    period: limit if period == 1 else max(1, limit * 3 // 4)
+                    for period, limit in self.quotas.items()
+                }
+                if endpoint == "autocomplete"
+                else self.quotas
+            )
+            reserve_quota("provider", limits, status=503, units=units)
             try:
                 return self.read(endpoint, params)
             except ApiProblem as problem:
@@ -1398,8 +1448,7 @@ class OpenMeteo:
                 quota_cache = caches["here_limits"]
                 if quota_cache.get("open-meteo:cooldown"):
                     return failed_forecasts(points, "weather_rate_limited")
-                for period, limit in self.quotas.items():
-                    consume_quota("open-meteo", period, limit, status=503, units=len(points))
+                reserve_quota("open-meteo", self.quotas, status=503, units=len(points))
                 payload = self.request(points, window)
                 batch = normalize_forecast_batch(payload, points, window, datetime.now(UTC))
                 save_forecasts(batch)

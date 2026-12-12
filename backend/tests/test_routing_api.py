@@ -12,7 +12,7 @@ import httpx
 import pytest
 import respx
 from django.core.cache import caches
-from django.test import Client
+from django.test import Client, override_settings
 from test_routing import BEND, section
 
 from spotter import views
@@ -481,8 +481,22 @@ def test_unavailable_limiter_does_not_make_upstream_requests(client, offline, mo
     def unavailable(*args, **kwargs):
         raise OSError("quota service unavailable")
 
-    monkeypatch.setattr(caches["here_limits"], "add", unavailable)
+    monkeypatch.setattr(caches["here_limits"], "set", unavailable)
     error(client.get(SUGGESTIONS, {"q": "Example City"}), 503, "rate_limit_unavailable")
+    assert not offline.calls
+
+
+def test_unreachable_tls_redis_fails_closed(client, offline, settings):
+    unavailable_caches = {
+        **settings.CACHES,
+        "here_limits": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": "rediss://127.0.0.1:1",
+            "OPTIONS": {"socket_connect_timeout": 0.1},
+        },
+    }
+    with override_settings(CACHES=unavailable_caches):
+        error(client.get(SUGGESTIONS, {"q": "Example City"}), 503, "rate_limit_unavailable")
     assert not offline.calls
 
 
@@ -601,6 +615,36 @@ def test_routing_alternatives_reserve_the_configured_weight_before_provider_call
     assert len(offline.calls) == 2
 
 
+def test_budget_denial_preserves_all_windows_and_reports_longest_wait(monkeypatch):
+    monkeypatch.setattr(views.time, "time", lambda: 1800)
+    cache = caches["here_limits"]
+    cache.set_many({"quota:60:30": 8, "quota:86400:0": 60})
+    for _ in range(3):
+        with pytest.raises(views.ApiProblem, match="provider_budget_exhausted") as rejected:
+            views.reserve_quota("quota", {1: 10, 60: 8, 86400: 60}, status=503)
+        assert rejected.value.retry_after == 84600
+    assert cache.get("quota:1:1800") is None
+    assert cache.get("quota:60:30") == 8
+    assert cache.get("quota:86400:0") == 60
+
+
+def test_autocomplete_leaves_provider_budget_for_typed_location(client, offline, settings):
+    settings.HERE_QUOTAS = {"month": "4"}
+    suggestions = provider(offline, "autocomplete", {"items": []})
+    geocode = geocode_pair(offline)
+    for _ in range(3):
+        assert client.get(SUGGESTIONS, {"q": "Example"}).status_code == 200
+    error(client.get(SUGGESTIONS, {"q": "Example"}), 503, "provider_budget_exhausted")
+    assert client.get("/api/geocoding/location/", {"q": "Example City"}).status_code == 200
+    error(
+        client.get("/api/geocoding/location/", {"q": "Example City"}),
+        503,
+        "provider_budget_exhausted",
+    )
+    assert suggestions.call_count == 3
+    assert geocode.call_count == 1
+
+
 @pytest.mark.parametrize(
     ("when", "key"),
     [
@@ -624,7 +668,7 @@ def test_tls_redis_limits_weighted_concurrent_requests_across_connections(settin
 
     def attempt(_):
         try:
-            views.consume_quota(bucket, 60, 12, status=503, units=3)
+            views.reserve_quota(bucket, {86400: 100, "month": 12}, status=503, units=3)
         except views.ApiProblem as problem:
             assert problem.code == "provider_budget_exhausted"
             return False
@@ -632,3 +676,9 @@ def test_tls_redis_limits_weighted_concurrent_requests_across_connections(settin
 
     with ThreadPoolExecutor(max_workers=12) as pool:
         assert sum(pool.map(attempt, range(24))) == 4
+    cache = caches["here_limits"]
+    for period in (86400, "month"):
+        window, _ = views.quota_window(period, time.time())
+        key = f"{bucket}:{period}:{window}"
+        assert cache.get(key) == 12
+        assert 0 < cache._cache.get_client().ttl(cache.make_key(key))

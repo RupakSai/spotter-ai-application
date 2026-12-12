@@ -7,7 +7,9 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import type { FormEvent } from "react";
+import { useState } from "react";
 import type { Spacing, Suggestion } from "./api";
+import { createSuggestionSearch } from "./api";
 import { LocationField } from "./LocationField";
 import { zoneAbbreviation, zoneLabel } from "./trip";
 
@@ -51,6 +53,7 @@ interface Props {
 }
 
 export function TripPlanner(props: Props) {
+  const [search] = useState(createSuggestionSearch);
   const {
     origin,
     destination,
@@ -106,6 +109,7 @@ export function TripPlanner(props: Props) {
             label="Origin"
             placeholder="Address or city"
             icon={<span className="dot origin" />}
+            search={search}
             value={origin.text}
             selected={Boolean(origin.selection)}
             choices={choices.origin}
@@ -119,6 +123,7 @@ export function TripPlanner(props: Props) {
             label="Destination"
             placeholder="Address or city"
             icon={<span className="dot destination" />}
+            search={search}
             value={destination.text}
             selected={Boolean(destination.selection)}
             choices={choices.destination}

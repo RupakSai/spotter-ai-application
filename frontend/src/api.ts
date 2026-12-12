@@ -87,9 +87,29 @@ export class ApiError extends Error {
     readonly code = "unavailable",
     readonly fields: Record<string, string> = {},
     readonly suggestions: Suggestion[] = [],
+    readonly retryAt?: number,
   ) {
     super(message);
   }
+}
+
+function retryTime(header: string | null) {
+  if (!header) return undefined;
+  const time = /^\d+$/.test(header)
+    ? Date.now() + Number(header) * 1000
+    : Date.parse(header);
+  return Number.isSafeInteger(time) && time > Date.now() ? time : undefined;
+}
+
+export function retryHint(retryAt: number) {
+  const minutes = Math.ceil((retryAt - Date.now()) / 60_000);
+  if (minutes <= 0) return "Try again now.";
+  if (minutes === 1) return "Try again in about a minute.";
+  if (minutes < 60) return `Try again in about ${minutes} minutes.`;
+  const hours = Math.ceil(minutes / 60);
+  return hours === 1
+    ? "Try again in about an hour."
+    : `Try again in about ${hours} hours.`;
 }
 
 function validSuggestion(value: unknown): value is Suggestion {
@@ -134,10 +154,79 @@ async function request<T>(
       Array.isArray(error?.suggestions)
         ? error.suggestions.filter(validSuggestion)
         : [],
+      retryTime(response.headers.get("Retry-After")),
     );
   }
   if (!body || typeof body !== "object") throw invalidResponse();
   return body as T;
+}
+
+export function createSuggestionSearch() {
+  const cache = new Map<string, { items: Suggestion[]; expires: number }>();
+  const pending = new Map<
+    string,
+    {
+      controller: AbortController;
+      result: Promise<Suggestion[]>;
+      users: number;
+    }
+  >();
+  let paused: ApiError | undefined;
+
+  return async (query: string, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const key = query.trim().toLowerCase();
+    const saved = cache.get(key);
+    if (saved && saved.expires > Date.now()) return saved.items;
+    if (paused?.retryAt && paused.retryAt > Date.now()) throw paused;
+    let search = pending.get(key);
+    if (!search) {
+      const controller = new AbortController();
+      const result = suggest(query.trim(), controller.signal)
+        .then((items) => {
+          if (!controller.signal.aborted) {
+            cache.delete(key);
+            cache.set(key, { items, expires: Date.now() + 60_000 });
+            const oldest = cache.keys().next().value;
+            if (oldest !== undefined && cache.size > 24) cache.delete(oldest);
+          }
+          return items;
+        })
+        .catch((error: unknown) => {
+          if (
+            !controller.signal.aborted &&
+            error instanceof ApiError &&
+            error.retryAt &&
+            error.retryAt > (paused?.retryAt ?? 0)
+          ) {
+            paused = error;
+          }
+          throw error;
+        })
+        .finally(() => {
+          if (pending.get(key)?.controller === controller) pending.delete(key);
+        });
+      search = { controller, result, users: 0 };
+      pending.set(key, search);
+    }
+
+    const shared = search;
+    shared.users++;
+    function release() {
+      shared.users--;
+      if (shared.users === 0 && pending.get(key) === shared) {
+        pending.delete(key);
+        shared.controller.abort();
+      }
+    }
+    signal.addEventListener("abort", release, { once: true });
+    try {
+      return await shared.result;
+    } finally {
+      signal.removeEventListener("abort", release);
+      if (!signal.aborted) release();
+    }
+  };
 }
 
 export async function suggest(value: string, signal: AbortSignal) {

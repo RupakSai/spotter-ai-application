@@ -2,7 +2,7 @@ import { LoaderCircle, MapPin, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { Suggestion } from "./api";
-import { suggest } from "./api";
+import { ApiError, retryHint } from "./api";
 
 interface Props {
   label: string;
@@ -12,6 +12,7 @@ interface Props {
   error?: string;
   choices?: Suggestion[];
   icon: ReactNode;
+  search: (query: string, signal: AbortSignal) => Promise<Suggestion[]>;
   onChange: (value: string) => void;
   onSelect: (suggestion: Suggestion) => void;
 }
@@ -32,6 +33,7 @@ export function LocationField({
   error,
   choices,
   icon,
+  search,
   onChange,
   onSelect,
 }: Props) {
@@ -40,10 +42,16 @@ export function LocationField({
   const [open, setOpen] = useState(false);
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1);
-  const [status, setStatus] = useState("");
+  const query = value.trim();
+  const [requestedQuery, setRequestedQuery] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [status, setStatus] = useState<"empty" | "failed">();
+  const [retryAt, setRetryAt] = useState<number>();
   const [searching, setSearching] = useState(false);
-  const options = choices ?? suggestions;
+  const options = choices ?? (query === requestedQuery ? suggestions : []);
   const expanded = open && options.length > 0;
+  const showStatus =
+    query === requestedQuery && status && !choices && !selected;
 
   useEffect(() => {
     if (choices?.length) {
@@ -53,43 +61,58 @@ export function LocationField({
   }, [choices]);
 
   useEffect(() => {
-    if (!open || choices || selected || value.trim().length < 3) return;
+    if (retryAt === undefined) return;
+    const deadline = retryAt;
+    let timer: number;
+    function wait() {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) setRetryAt(undefined);
+      else timer = window.setTimeout(wait, Math.min(remaining, 2_147_483_647));
+    }
+    wait();
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
+
+  useEffect(() => {
+    if (choices || selected || query.length < 3 || requestedQuery !== query)
+      return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       setSearching(true);
-      void suggest(value.trim(), controller.signal)
+      void search(query, controller.signal)
         .then((items) => {
           if (controller.signal.aborted) return;
           setSuggestions(items);
-          setStatus(
-            items.length
-              ? ""
-              : "No suggestions. You can still use the full address.",
-          );
+          setStatus(items.length ? undefined : "empty");
         })
-        .catch(() => {
-          if (!controller.signal.aborted)
-            setStatus(
-              "Suggestions unavailable. You can still use the full address.",
-            );
+        .catch((error: unknown) => {
+          if (controller.signal.aborted) return;
+          setRetryAt(error instanceof ApiError ? error.retryAt : undefined);
+          setStatus("failed");
         })
         .finally(() => {
           if (!controller.signal.aborted) setSearching(false);
         });
-    }, 250);
+    }, 400);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
       setSearching(false);
     };
-  }, [value, selected, open, choices]);
+  }, [query, requestedQuery, selected, choices, revision, search]);
+
+  function resetSearch(next: string) {
+    setRequestedQuery(next);
+    setSuggestions([]);
+    setStatus(undefined);
+    setRetryAt(undefined);
+    setActive(-1);
+  }
 
   function select(item: Suggestion) {
     onSelect(item);
     setOpen(false);
-    setSuggestions([]);
-    setStatus("");
-    setActive(-1);
+    resetSearch("");
   }
 
   function navigate(event: KeyboardEvent<HTMLInputElement>) {
@@ -144,7 +167,10 @@ export function LocationField({
           placeholder={placeholder}
           value={value}
           maxLength={128}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+            if (requestedQuery !== query) resetSearch(query);
+          }}
           onBlur={() => {
             setOpen(false);
             setActive(-1);
@@ -152,9 +178,8 @@ export function LocationField({
           onKeyDown={navigate}
           onChange={(event) => {
             setOpen(true);
-            setSuggestions([]);
-            setStatus("");
-            setActive(-1);
+            const next = event.target.value.trim();
+            if (next !== requestedQuery) resetSearch(next);
             onChange(event.target.value);
           }}
         />
@@ -173,6 +198,7 @@ export function LocationField({
             aria-label={`Clear ${label.toLowerCase()}`}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
+              resetSearch("");
               onChange("");
               input.current?.focus();
             }}
@@ -210,10 +236,27 @@ export function LocationField({
           );
         })}
       </ul>
-      {open && status && !expanded && (
-        <p className="suggestion-status" role="status">
-          {status}
-        </p>
+      {showStatus && (open || status === "failed") && (
+        <div className="suggestion-status">
+          <p role="status">
+            {status === "empty"
+              ? "No suggestions. You can enter the full address."
+              : `Address suggestions are temporarily unavailable.${retryAt ? ` ${retryHint(retryAt)}` : ""}`}
+          </p>
+          {status === "failed" && (
+            <button
+              type="button"
+              disabled={retryAt !== undefined}
+              onClick={() => {
+                resetSearch(query);
+                setRevision((previous) => previous + 1);
+                input.current?.focus();
+              }}
+            >
+              Retry {label.toLowerCase()} suggestions
+            </button>
+          )}
+        </div>
       )}
       {error && (
         <p className="field-error place-error" id={`${id}-error`}>

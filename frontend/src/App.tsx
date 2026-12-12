@@ -9,7 +9,13 @@ import {
   useSyncExternalStore,
 } from "react";
 import type { FormEvent, ReactNode } from "react";
-import { analyzeTrip, ApiError, checkHealth, resolveOrigin } from "./api";
+import {
+  analyzeTrip,
+  ApiError,
+  checkHealth,
+  resolveOrigin,
+  retryHint,
+} from "./api";
 import type { Analysis, Location, Spacing } from "./api";
 import { CheckpointCard } from "./CheckpointCard";
 import { routeName } from "./routeSummary";
@@ -149,7 +155,11 @@ export function App() {
           "destination" in failure.fields ? "destination" : "origin";
         setChoices({ [ambiguous]: failure.suggestions });
       }
-      setError(failure.message);
+      setError(
+        failure.retryAt
+          ? `The trip service is busy. ${retryHint(failure.retryAt)}`
+          : failure.message,
+      );
     } else {
       setError("The trip couldn’t be checked. Please try again.");
     }

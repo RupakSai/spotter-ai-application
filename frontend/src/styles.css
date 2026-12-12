@@ -430,6 +430,8 @@ a {
 
 .place-group {
   position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--line-2);
   border-radius: 12px;
   background: var(--paper);
@@ -446,6 +448,7 @@ a {
 .place-field {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   min-height: 60px;
   padding: 0 48px 0 0;
@@ -497,8 +500,10 @@ a {
 .place-input {
   flex: 1;
   min-width: 0;
+  min-height: 59px;
   display: flex;
   flex-direction: column;
+  justify-content: center;
 }
 .place-input label {
   color: var(--ink-3);
@@ -527,7 +532,9 @@ a {
 }
 .place-trailing {
   position: absolute;
+  top: 30px;
   right: 48px;
+  transform: translateY(-50%);
   color: var(--ink-3);
 }
 .place-trailing.clear {
@@ -565,13 +572,13 @@ a {
 .swap-button {
   position: absolute;
   z-index: 4;
+  grid-area: 1 / 1;
   right: 10px;
-  top: 50%;
+  bottom: -17px;
   display: grid;
   place-items: center;
   width: 34px;
   height: 34px;
-  margin-top: -17px;
   border: 1px solid var(--line-2);
   border-radius: 50%;
   background: var(--paper);
@@ -636,18 +643,18 @@ a {
   background: var(--paper-2);
 }
 .suggestion-status {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 6px);
-  left: -1px;
-  right: -1px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-  box-shadow: var(--shadow-m);
+  flex: 0 0 100%;
+  padding: 0 0 10px 44px;
   color: var(--ink-3);
   font-size: 13.5px;
+}
+.suggestion-status button {
+  margin-top: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  text-decoration: underline;
 }
 
 .field-block {
@@ -2064,6 +2071,16 @@ a {
   .sheet[data-snap="peek"] .sheet-body {
     overflow: hidden;
   }
+  .sheet-body:has(.planner) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-bottom: 0;
+  }
+  .sheet .planner {
+    flex: 1;
+    min-height: 0;
+  }
   .sheet .brand {
     padding: 0 18px 10px;
     font-size: 15px;
@@ -2078,11 +2095,19 @@ a {
   .planner-fields {
     padding: 0 18px 16px;
   }
+  .sheet .planner-fields {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .planner-intro h1 {
     font-size: 20px;
   }
   .planner-footer {
+    position: static;
+    flex: none;
     padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+    background: var(--paper);
   }
   .results {
     padding: 0 18px 20px;

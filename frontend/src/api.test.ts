@@ -3,6 +3,7 @@ import {
   ApiError,
   analyzeTrip,
   checkHealth,
+  createSuggestionSearch,
   resolveOrigin,
   suggest,
 } from "./api";
@@ -11,7 +12,59 @@ import { fixtureAnalysis } from "./test/fixtures";
 afterEach(() => {
   document.cookie = "csrftoken=; Max-Age=0";
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+
+it("shares in-flight searches and caches valid results for one planner", async () => {
+  const fetch = vi.fn<typeof window.fetch>().mockResolvedValue(
+    Response.json({
+      suggestions: [{ id: "here:example", label: "Example City" }],
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const search = createSuggestionSearch();
+  const first = new AbortController();
+  const second = new AbortController();
+  const a = search("Example City", first.signal);
+  const b = search(" example city ", second.signal);
+  first.abort();
+  await Promise.all([a, b]);
+  expect(fetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+  await expect(search("EXAMPLE CITY", second.signal)).resolves.toHaveLength(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it.each(["5", "date"])(
+  "honors Retry-After across queries (%s) and recovers on explicit retry",
+  async (format) => {
+    const now = Date.UTC(2026, 11, 13);
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const header =
+      format === "date" ? new Date(now + 5000).toUTCString() : format;
+    const fetch = vi
+      .fn<typeof window.fetch>()
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { code: "provider_budget_exhausted" } },
+          { status: 503, headers: { "Retry-After": header } },
+        ),
+      )
+      .mockResolvedValueOnce(Response.json({ suggestions: [] }));
+    vi.stubGlobal("fetch", fetch);
+    const search = createSuggestionSearch();
+    const signal = new AbortController().signal;
+    await expect(search("Chicago", signal)).rejects.toMatchObject({
+      retryAt: now + 5000,
+    });
+    await expect(search("Dallas", signal)).rejects.toMatchObject({
+      code: "provider_budget_exhausted",
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(now + 5000);
+    await expect(search("Dallas", signal)).resolves.toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("rejects malformed suggestions and location coordinates before they reach the planner", async () => {
   const fetch = vi

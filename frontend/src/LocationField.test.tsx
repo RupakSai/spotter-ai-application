@@ -8,6 +8,7 @@ import {
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Suggestion } from "./api";
+import { createSuggestionSearch } from "./api";
 import { LocationField } from "./LocationField";
 import { destination, origin } from "./test/fixtures";
 
@@ -19,6 +20,7 @@ afterEach(() => {
 function Field() {
   const [value, setValue] = useState("");
   const [selection, setSelection] = useState<Suggestion>();
+  const [search] = useState(createSuggestionSearch);
   return (
     <LocationField
       label="Origin"
@@ -26,6 +28,7 @@ function Field() {
       value={value}
       selected={Boolean(selection)}
       icon={null}
+      search={search}
       onChange={(text) => {
         setValue(text);
         setSelection(undefined);
@@ -91,11 +94,12 @@ it("ignores superseded suggestions after a slow response", async () => {
   expect(input.getAttribute("aria-expanded")).toBe("false");
 });
 
-it("offers typed input when suggestions fail or return nothing", async () => {
+it("offers typed input for no matches and lets the user retry an outage", async () => {
   const fetch = vi
     .fn()
     .mockResolvedValueOnce(Response.json({ suggestions: [] }))
-    .mockResolvedValueOnce(new Response("bad", { status: 503 }));
+    .mockResolvedValueOnce(new Response("bad", { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ suggestions: [origin] }));
   vi.stubGlobal("fetch", fetch);
   render(<Field />);
   const input = screen.getByRole("combobox");
@@ -103,7 +107,30 @@ it("offers typed input when suggestions fail or return nothing", async () => {
   fireEvent.change(input, { target: { value: "unknown" } });
   await screen.findByText(/No suggestions/);
   fireEvent.change(input, { target: { value: "another" } });
-  await screen.findByText(/Suggestions unavailable/);
+  const notice = await screen.findByText(
+    /Address suggestions are temporarily unavailable/,
+  );
+  expect(notice.textContent).not.toMatch(/full address/);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Retry origin suggestions" }),
+  );
+  await screen.findByRole("option", { name: origin.label });
+  expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("reuses results across focus and equivalent edits", async () => {
+  const fetch = vi.fn(async () => Response.json({ suggestions: [origin] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<Field />);
+  const input = screen.getByRole("combobox");
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "Balt" } });
+  await screen.findByRole("option", { name: origin.label });
+  fireEvent.blur(input);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: "BALT " } });
+  await screen.findByRole("option", { name: origin.label });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("renders markup in provider labels as literal text", async () => {
