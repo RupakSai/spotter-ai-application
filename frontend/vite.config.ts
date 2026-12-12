@@ -31,7 +31,11 @@ export default defineConfig(({ mode }) => {
     server: {
       host: "127.0.0.1",
       strictPort: true,
-      proxy: { "/api/": "http://127.0.0.1:8000" },
+      // Keep the browser's Host, as the Vercel rewrite does, so Django's
+      // CSRF origin check compares the real page origin.
+      proxy: {
+        "/api/": { target: "http://127.0.0.1:8000", changeOrigin: false },
+      },
     },
     preview: { headers: securityHeaders },
     build: { sourcemap: false },
@@ -47,6 +51,12 @@ export default defineConfig(({ mode }) => {
           "src/LocationField.tsx",
           "src/forecast.ts",
           "src/ForecastTimeline.tsx",
+          "src/routeSummary.ts",
+          "src/TripPlanner.tsx",
+          "src/TripResults.tsx",
+          "src/CheckpointCard.tsx",
+          "src/RiskBadge.tsx",
+          "src/Sheet.tsx",
         ],
       },
     },
