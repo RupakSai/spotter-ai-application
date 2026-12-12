@@ -10,6 +10,7 @@ import {
 export async function mockTrip(
   page: Page,
   analysis: Analysis = fixtureAnalysis(),
+  analyzeDelayMs = 0,
 ) {
   if (process.env.ROUTECAST_LIVE_BASEMAP !== "1") {
     await page.route("https://api.maptiler.com/**", async (route) => {
@@ -47,8 +48,11 @@ export async function mockTrip(
         },
       });
     }
-    if (url.pathname.endsWith("/analyze/"))
+    if (url.pathname.endsWith("/analyze/")) {
+      if (analyzeDelayMs)
+        await new Promise((resolve) => setTimeout(resolve, analyzeDelayMs));
       return route.fulfill({ json: analysis });
+    }
     return route.fulfill({ status: 404, json: {} });
   });
 }
@@ -60,7 +64,7 @@ export async function enterTrip(page: Page) {
   await page.getByRole("option", { name: /Baltimore/ }).waitFor();
   await origin.press("ArrowDown");
   await origin.press("Enter");
-  await page.getByText("Origin time zone · New York").waitFor();
+  await page.getByText(/Local time in New York/).waitFor();
   const destination = page.getByRole("combobox", { name: "Destination" });
   await destination.fill("Pitt");
   await page.getByRole("option", { name: /Pittsburgh/ }).click();

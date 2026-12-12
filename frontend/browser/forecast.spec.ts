@@ -1,5 +1,3 @@
-import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -128,7 +126,7 @@ test("changes layer and hour in WebGL without fetching again or changing recomme
     )
       requests.push(url.pathname);
   });
-  await page.getByRole("button", { name: "Analyze routes" }).click();
+  await page.getByRole("button", { name: "Compare routes" }).click();
   const titles = page.getByText(
     "Route 1 has 52.8 fewer Severe miles than Route 2.",
   );
@@ -158,10 +156,14 @@ test("changes layer and hour in WebGL without fetching again or changing recomme
       ),
     )
     .not.toBe(initial);
-  await page.getByRole("button", { name: "Rain" }).click();
+  await page.getByRole("button", { name: "Rain", exact: true }).click();
   await expect(page.getByText("Rain · in/h", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Snow" }).click();
+  await page.getByRole("button", { name: "Snow", exact: true }).click();
   await expect(page.getByText("Snow · in/h", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Play forecast" }).click();
+  await expect(slider).not.toHaveValue("48");
+  await expect.poll(() => slider.inputValue()).not.toBe("0");
+  await page.getByRole("button", { name: "Pause forecast" }).click();
   await page.getByRole("button", { name: "Weather overlay" }).click();
   await expect(page.getByText("Overlay hidden")).toBeVisible();
   await slider.press("Home");
@@ -204,7 +206,7 @@ for (const long of [false, true]) {
     });
     const fixtureEntryMs = performance.now() - startedAt;
     const tripStartedAt = performance.now();
-    await page.getByRole("button", { name: "Analyze routes" }).click();
+    await page.getByRole("button", { name: "Compare routes" }).click();
     await waitForRaster(page);
     const firstRasterMs = performance.now() - tripStartedAt;
     const slider = page.getByRole("slider", { name: "Forecast hour" });
@@ -252,94 +254,3 @@ for (const long of [false, true]) {
     );
   });
 }
-
-test("captures the desktop and mobile workspace with clearly labelled fixture data", async ({
-  page,
-}) => {
-  const directory = process.env.ROUTECAST_CAPTURE_DIR;
-  test.skip(
-    !directory,
-    "Capture is requested separately from the offline suite.",
-  );
-  if (!directory) return;
-  test.setTimeout(60000);
-  await mkdir(directory, { recursive: true });
-  await page.clock.setFixedTime(new Date("2026-12-12T13:30:00Z"));
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const trip = forecastTrip();
-  const grid = trip.corridor!.grid;
-  const live = process.env.ROUTECAST_LIVE_BASEMAP === "1";
-  let styleLoaded = false;
-  page.on("response", (response) => {
-    const url = new URL(response.url());
-    if (
-      url.hostname === "api.maptiler.com" &&
-      url.pathname.endsWith("style.json") &&
-      response.ok()
-    ) {
-      styleLoaded = true;
-    }
-  });
-  await observeCanvas(
-    page,
-    grid.columns * pixelsPerCell,
-    grid.rows * pixelsPerCell,
-  );
-  await mockTrip(page, trip);
-  await enterTrip(page);
-  await page.getByRole("button", { name: "Analyze routes" }).click();
-  await waitForRaster(page);
-  if (live) {
-    await expect.poll(() => styleLoaded).toBe(true);
-    await page.waitForTimeout(750);
-  }
-  const slider = page.getByRole("slider", { name: "Forecast hour" });
-  const initialRaster = await rasterUpdates(page);
-  await slider.press("End");
-  await waitForRaster(page, initialRaster);
-  await page.evaluate((live) => {
-    const label = document.querySelector(".workspace-label");
-    if (label)
-      label.textContent = live
-        ? "Fixture trip · Live basemap"
-        : "Fixture trip · Offline basemap";
-    if (document.activeElement instanceof HTMLElement)
-      document.activeElement.blur();
-  }, live);
-  await page.mouse.move(20, 20);
-  await page.screenshot({
-    path: join(directory, "routecast-desktop.png"),
-    animations: "disabled",
-  });
-  const windRaster = await rasterUpdates(page);
-  await page.getByRole("button", { name: "Rain" }).click();
-  await waitForRaster(page, windRaster);
-  await page
-    .getByRole("combobox", { name: "Inspect checkpoint" })
-    .selectOption("2");
-  await expect(
-    page.getByRole("heading", { name: "Checkpoint 3" }),
-  ).toBeVisible();
-  await page.screenshot({
-    path: join(directory, "routecast-checkpoint.png"),
-    animations: "disabled",
-  });
-  await page.getByRole("button", { name: "Close checkpoint details" }).click();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => {
-    const label = document.querySelector<HTMLElement>(".workspace-label");
-    if (label) {
-      label.textContent = "Fixture trip";
-      label.style.display = "inline";
-    }
-  });
-  await page.getByRole("button", { name: "Fit all routes" }).click();
-  await expect(
-    page.getByRole("slider", { name: "Forecast hour" }),
-  ).toBeVisible();
-  await page.screenshot({
-    path: join(directory, "routecast-mobile.png"),
-    fullPage: true,
-    animations: "disabled",
-  });
-});
